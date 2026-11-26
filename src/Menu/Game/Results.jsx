@@ -8,6 +8,9 @@ import PushPinOutlinedIcon from "@mui/icons-material/PushPinOutlined";
 import DeleteIcon from "@mui/icons-material/Delete";
 import AddCircleIcon from "@mui/icons-material/AddCircle";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import CheckIcon from "@mui/icons-material/Check";
+import CloseIcon from "@mui/icons-material/Close";
+import LinkOffIcon from "@mui/icons-material/LinkOff";
 import PropTypes from "prop-types";
 
 export const Results = ({ mobileOpen = false, onMobileToggle }) => {
@@ -17,6 +20,10 @@ export const Results = ({ mobileOpen = false, onMobileToggle }) => {
     togglePlayerWiemLepiej,
     addPlayerInGame,
     removePlayerInGame,
+    approvePlayer,
+    disconnectPlayer,
+    gameBets,
+    settleBet,
     quizLog, 
     isResultsPinned, 
     setIsResultsPinned, 
@@ -139,12 +146,94 @@ export const Results = ({ mobileOpen = false, onMobileToggle }) => {
         </div>
       </div>
 
+      {showContent && (gameBets || []).some((bet) => bet.status === "pending") && (
+        <div style={{ marginTop: "16px", marginBottom: "8px" }}>
+          <Typography variant="caption" sx={{ fontWeight: "900", color: "#eab308", textTransform: "uppercase", letterSpacing: "1px", display: "block", mb: 1 }}>
+            Oczekujące zakłady
+          </Typography>
+          <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+            {gameBets.filter((bet) => bet.status === "pending").map((bet) => (
+              <div key={bet.id} style={{
+                padding: "10px 14px",
+                borderRadius: "12px",
+                background: "rgba(234, 179, 8, 0.08)",
+                border: "1px solid rgba(234, 179, 8, 0.3)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: "8px",
+                flexWrap: "wrap"
+              }}>
+                <Typography variant="body2" sx={{ fontWeight: 800, color: "#fff", minWidth: 0 }}>
+                  {bet.bettor} → {bet.target} <Box component="span" sx={{ color: "#eab308" }}>{bet.amount} pkt</Box>
+                </Typography>
+                <Box sx={{ display: "flex", gap: "4px", flexShrink: 0 }}>
+                  <IconButton size="small" onClick={() => settleBet(bet.id, "won")} title="Trafil — wypłać" aria-label={`Zakład wygrany: ${bet.bettor}`} sx={{ color: "#2ecc71", "&:hover": { background: "rgba(46,204,113,0.15)" } }}>
+                    <CheckIcon sx={{ fontSize: "18px" }} />
+                  </IconButton>
+                  <IconButton size="small" onClick={() => settleBet(bet.id, "lost")} title="Pudłował — zabierz" aria-label={`Zakład przegrany: ${bet.bettor}`} sx={{ color: "#ef4444", "&:hover": { background: "rgba(239,68,68,0.15)" } }}>
+                    <CloseIcon sx={{ fontSize: "18px" }} />
+                  </IconButton>
+                </Box>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {showContent && (
         <div style={{ marginTop: "16px", display: "flex", flexDirection: "column", gap: "8px" }}>
           {gameSettings.players.map((player, index) => {
             const isFlashing = flashPlayer.index === index;
             const isWiemLepiejUsed = (player.wiemLepiejUsed || 0) >= (gameSettings.wiemLepiejLimit || 1);
-            
+
+            if (player.approved === false) {
+              return (
+                <div
+                  key={index}
+                  style={{
+                    padding: "12px",
+                    borderRadius: "12px",
+                    background: "rgba(251, 191, 36, 0.08)",
+                    border: "1px dashed rgba(251, 191, 36, 0.4)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                  }}
+                >
+                  <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
+                    <Typography variant="body2" sx={{ fontWeight: "900", color: "#fbbf24", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {player.name}
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: "rgba(251,191,36,0.75)", fontWeight: 800, whiteSpace: "nowrap", letterSpacing: "0.05em" }}>
+                      OCZEKUJE
+                    </Typography>
+                  </Box>
+                  <Box sx={{ display: "flex", gap: "4px", flexShrink: 0 }}>
+                    <IconButton
+                      size="small"
+                      onClick={() => approvePlayer(player.name)}
+                      title="Zatwierdź gracza"
+                      aria-label={`Zatwierdź gracza ${player.name}`}
+                      sx={{ color: "#2ecc71", "&:hover": { background: "rgba(46,204,113,0.15)" } }}
+                    >
+                      <CheckIcon sx={{ fontSize: "18px" }} />
+                    </IconButton>
+                    <IconButton
+                      size="small"
+                      onClick={() => handleDeletePlayer(index)}
+                      title="Odrzuć gracza"
+                      aria-label={`Odrzuć gracza ${player.name}`}
+                      sx={{ color: "#ef4444", "&:hover": { background: "rgba(239,68,68,0.15)" } }}
+                    >
+                      <CloseIcon sx={{ fontSize: "18px" }} />
+                    </IconButton>
+                  </Box>
+                </div>
+              );
+            }
+
             return (
               <div 
                 key={index} 
@@ -160,25 +249,43 @@ export const Results = ({ mobileOpen = false, onMobileToggle }) => {
                   boxShadow: isWiemLepiejUsed ? "0 0 15px rgba(168, 85, 247, 0.2)" : "none"
                 }}
               >
-                <IconButton 
-                  onClick={() => handleDeletePlayer(index)}
-                  size="small"
-                  sx={{ 
-                    position: "absolute", 
-                    top: "2px", 
-                    right: "2px", 
-                    color: "rgba(239, 68, 68, 0.4)",
-                    "&:hover": { color: "#ef4444" }
-                  }}
-                >
-                  <DeleteIcon sx={{ fontSize: "14px" }} />
-                </IconButton>
+                <Box sx={{ position: "absolute", top: "2px", right: "2px", display: "flex", gap: "2px" }}>
+                  <IconButton
+                    onClick={() => disconnectPlayer(player.name)}
+                    size="small"
+                    sx={{
+                      color: "rgba(251, 191, 36, 0.5)",
+                      "&:hover": { color: "#fbbf24", background: "rgba(251,191,36,0.12)" }
+                    }}
+                    title="Rozłącz gracza (zostaje w grze)"
+                    aria-label={`Rozłącz gracza ${player.name}`}
+                  >
+                    <LinkOffIcon sx={{ fontSize: "14px" }} />
+                  </IconButton>
+                  <IconButton 
+                    onClick={() => handleDeletePlayer(index)}
+                    size="small"
+                    sx={{ 
+                      color: "rgba(239, 68, 68, 0.4)",
+                      "&:hover": { color: "#ef4444" }
+                    }}
+                    title="Usuń gracza z gry"
+                    aria-label={`Usuń gracza ${player.name}`}
+                  >
+                    <DeleteIcon sx={{ fontSize: "14px" }} />
+                  </IconButton>
+                </Box>
 
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px", marginRight: "20px" }}>
                   <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                     <Typography variant="body2" sx={{ fontWeight: "900", color: isFlashing ? "#fff" : (isWiemLepiejUsed ? "#d8b4fe" : "rgba(255,255,255,0.9)") }}>
                         {player.name}
                     </Typography>
+                    {player.connected === false && (
+                      <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.35)", fontWeight: 700, whiteSpace: "nowrap", letterSpacing: "0.04em" }}>
+                        OFFLINE
+                      </Typography>
+                    )}
                     {gameSettings.wiemLepiejLimit > 0 && (
                         <IconButton 
                             size="small" 

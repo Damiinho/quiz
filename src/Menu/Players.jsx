@@ -2,20 +2,27 @@ import { useState, useContext } from "react";
 import { useNavigate } from "react-router-dom";
 import { AppContext } from "../contexts/AppContext";
 import { IconButton } from "@mui/material";
-import { Delete, Edit, Save, Person, Add, Remove } from "@mui/icons-material";
+import { Delete, Edit, Save, Person, Add, Remove, Check, Close, LinkOff } from "@mui/icons-material";
 
 const Players = () => {
   const navigate = useNavigate();
-  const { gameSettings, setGameSettings } = useContext(AppContext);
+  const { gameSettings, setGameSettings, approvePlayer, disconnectPlayer } = useContext(AppContext);
   const [playerName, setPlayerName] = useState("");
   const [editingIndex, setEditingIndex] = useState(null);
   const [editedName, setEditedName] = useState("");
   const [startingScore, setStartingScore] = useState(0);
+  const [nameError, setNameError] = useState("");
 
   const handleAddPlayer = () => {
-    if (playerName.trim() === "") return;
+    const trimmedName = playerName.trim();
+    if (trimmedName === "") return;
+    if (gameSettings.players.some((p) => p.name.toLowerCase() === trimmedName.toLowerCase())) {
+      setNameError("Ten nick jest już zajęty");
+      return;
+    }
+    setNameError("");
 
-    const newPlayer = { name: playerName, points: startingScore };
+    const newPlayer = { name: trimmedName, points: startingScore, wiemLepiejUsed: 0, approved: true };
 
     setGameSettings((prevSettings) => ({
       ...prevSettings,
@@ -54,11 +61,13 @@ const Players = () => {
   };
 
   const handleSaveEdit = (index) => {
-    if (editedName.trim() === "") return;
+    const trimmedName = editedName.trim();
+    if (trimmedName === "") return;
+    if (gameSettings.players.some((p, i) => i !== index && p.name.toLowerCase() === trimmedName.toLowerCase())) return;
 
     setGameSettings((prevSettings) => {
       const updatedPlayers = [...prevSettings.players];
-      updatedPlayers[index].name = editedName;
+      updatedPlayers[index].name = trimmedName;
       return { ...prevSettings, players: updatedPlayers };
     });
 
@@ -80,13 +89,16 @@ const Players = () => {
           type="text"
           placeholder="Nazwa gracza"
           value={playerName}
-          onChange={(e) => setPlayerName(e.target.value)}
+          onChange={(e) => { setPlayerName(e.target.value); setNameError(""); }}
           onKeyDown={(e) => e.key === "Enter" && handleAddPlayer()}
         />
         <button onClick={handleAddPlayer} disabled={!playerName.trim()}>
           DODAJ
         </button>
       </div>
+      {nameError && (
+        <div style={{ color: "#f87171", fontSize: "13px", fontWeight: 700, marginTop: "6px" }}>{nameError}</div>
+      )}
 
       <div className="players-view__score-setting">
         <div>Punktacja początkowa</div>
@@ -114,7 +126,7 @@ const Players = () => {
 
       <div className="players-view__list">
         {gameSettings.players.map((player, index) => (
-          <div key={index} className="players-view__item">
+          <div key={index} className="players-view__item" style={player.approved === false ? { border: "1px dashed rgba(251, 191, 36, 0.4)", background: "rgba(251, 191, 36, 0.06)" } : undefined}>
             <div className="players-view__item-info">
               <div className="players-view__item-avatar">
                 <Person />
@@ -131,10 +143,15 @@ const Players = () => {
                 ) : (
                   <>
                     <div className="players-view__item-name">{player.name}</div>
-                    <div className="players-view__item-score">{player.points} pkt</div>
+                    <div className="players-view__item-score">
+                      {player.approved === false
+                        ? "Oczekuje na zatwierdzenie"
+                        : `${player.points} pkt${player.connected === false ? " • offline" : ""}`}
+                    </div>
                   </>
                 )}
               </div>
+              {player.approved !== false && (
               <div style={{ display: "flex", gap: "4px", alignItems: "center", marginRight: "10px" }}>
                   <IconButton onClick={() => adjustPlayerScore(index, -1)} size="small" sx={{ color: "rgba(255,255,255,0.3)" }}>
                     <Remove fontSize="small" />
@@ -143,9 +160,19 @@ const Players = () => {
                     <Add fontSize="small" />
                   </IconButton>
               </div>
+              )}
             </div>
             <div className="players-view__item-actions">
-               {editingIndex === index ? (
+               {player.approved === false ? (
+                 <>
+                   <IconButton onClick={() => approvePlayer(player.name)} size="small" title="Zatwierdź gracza" aria-label={`Zatwierdź gracza ${player.name}`}>
+                     <Check fontSize="small" style={{ color: "#2ecc71" }} />
+                   </IconButton>
+                   <IconButton onClick={() => handleDeletePlayer(index)} size="small" className="delete" title="Odrzuć gracza" aria-label={`Odrzuć gracza ${player.name}`}>
+                     <Close fontSize="small" />
+                   </IconButton>
+                 </>
+               ) : editingIndex === index ? (
                   <IconButton onClick={() => handleSaveEdit(index)} size="small">
                     <Save fontSize="small" style={{ color: "#2ecc71" }} />
                   </IconButton>
@@ -154,9 +181,16 @@ const Players = () => {
                     <Edit fontSize="small" style={{ color: "rgba(255,255,255,0.3)" }} />
                   </IconButton>
                 )}
+                {player.approved !== false && (
+                <>
+                <IconButton onClick={() => disconnectPlayer(player.name)} size="small" title="Rozłącz gracza (zostaje w grze)" aria-label={`Rozłącz gracza ${player.name}`}>
+                  <LinkOff fontSize="small" style={{ color: "rgba(251,191,36,0.6)" }} />
+                </IconButton>
                 <IconButton onClick={() => handleDeletePlayer(index)} size="small" className="delete">
                   <Delete fontSize="small" />
                 </IconButton>
+                </>
+                )}
             </div>
           </div>
         ))}

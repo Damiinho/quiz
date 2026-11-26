@@ -989,6 +989,29 @@ textarea,
   cursor: pointer;
 }
 
+.wheel-question__round-scores {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem 0.9rem;
+}
+
+.wheel-question__round-score {
+  padding: 0.3rem 0.7rem;
+  color: rgba(255, 255, 255, 0.75);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(234, 179, 8, 0.3);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.wheel-question__round-score strong {
+  color: #eab308;
+}
+
 .wheel-question__phrase {
   display: flex;
   justify-content: center;
@@ -1100,7 +1123,10 @@ textarea,
 .wheel-question__wheel-overlay {
   --wheel-size: min(84vw, calc(100vh - 16rem), 34rem);
   position: fixed;
-  inset: 0;
+  top: 5.5rem;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: var(--layer-wheel-overlay);
   display: grid;
   grid-template-rows: auto auto auto;
@@ -1109,14 +1135,14 @@ textarea,
   justify-content: center;
   justify-items: center;
   gap: clamp(0.75rem, 2.5vh, 1.25rem);
-  padding: 4.25rem 1.25rem 1.5rem;
+  padding: 1.5rem 1.25rem;
   overflow-y: auto;
   background: radial-gradient(ellipse at 50% 46%, #233746 0%, #172634 48%, #101923 100%);
 }
 
 .wheel-question__wheel-close {
-  position: fixed;
-  top: 1rem;
+  position: absolute;
+  top: 0.6rem;
   right: 1rem;
   z-index: 2;
   min-height: 2.75rem;
@@ -1352,6 +1378,30 @@ textarea,
   background: rgba(239, 68, 68, 0.72);
 }
 
+.wheel-question__master-controls .wheel-question__reject-button {
+  color: #fff;
+  background: rgba(239, 68, 68, 0.72);
+}
+
+.wheel-question__master-controls .wheel-question__award-button {
+  color: #052e1a;
+  background: #34d399;
+}
+
+.wheel-question__master-controls .wheel-question__award-breakdown {
+  flex-basis: 100%;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.wheel-question__master-controls .wheel-question__award-status {
+  text-transform: none;
+  font-size: 0.8rem;
+  color: #34d399;
+}
+
 .wheel-question__reveal-btn,
 .question-view__context-btn,
 .question-view__secondary-btn {
@@ -1533,6 +1583,10 @@ textarea,
   padding: clamp(1.25rem, 4vw, 2.5rem) !important;
 }
 
+.ranking-panel--wide {
+  width: min(1020px, calc(100vw - 32px)) !important;
+}
+
 .question-view__header,
 .question-view__footer {
   gap: 0.75rem;
@@ -1564,6 +1618,40 @@ textarea,
 .question-view__answer--correct {
   border-color: var(--ui-success) !important;
   background: rgba(46, 204, 113, 0.16) !important;
+}
+
+.question-view__answer--eliminated {
+  border-color: rgba(168, 85, 247, 0.4) !important;
+  background: rgba(168, 85, 247, 0.08) !important;
+  opacity: 0.55;
+}
+
+.question-view__answer--eliminated .question-view__answer-text {
+  text-decoration: line-through;
+  text-decoration-color: rgba(168, 85, 247, 0.8);
+}
+
+.question-view__answer--claimed {
+  border-color: #eab308 !important;
+  background: rgba(234, 179, 8, 0.14) !important;
+  box-shadow: 0 0 1rem rgba(234, 179, 8, 0.18);
+}
+
+.question-view__answer--challenged {
+  border-color: #ef4444 !important;
+  background: rgba(239, 68, 68, 0.14) !important;
+  box-shadow: 0 0 1rem rgba(239, 68, 68, 0.18);
+}
+
+.question-view__answer--claimed-challenged {
+  border-color: #c084fc !important;
+  background: linear-gradient(90deg, rgba(234, 179, 8, 0.20), rgba(239, 68, 68, 0.20)) !important;
+  box-shadow: 0 0 0.8rem rgba(234, 179, 8, 0.25), 0 0 0.8rem rgba(239, 68, 68, 0.25);
+}
+
+.question-view__answer--eliminated .question-view__answer-letter {
+  background: rgba(168, 85, 247, 0.25);
+  color: #c084fc;
 }
 
 .question-view__audio-btn {
@@ -2069,13 +2157,14 @@ textarea,
 
 .editor-view__wheel-segment {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 5.5rem 2.5rem;
+  grid-template-columns: 7.5rem minmax(0, 1fr) 4.5rem 2.5rem;
   gap: 0.5rem;
   align-items: center;
   margin-bottom: 0.5rem;
 }
 
 .editor-view__wheel-segment input,
+.editor-view__wheel-segment select,
 .editor-view__wheel-settings > label input {
   width: 100%;
   min-width: 0;
@@ -2084,6 +2173,46 @@ textarea,
   background: rgba(0, 0, 0, 0.25);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--ui-radius);
+}
+
+.editor-view__wheel-segment select {
+  cursor: pointer;
+}
+
+.editor-view__wheel-segment-special {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0 0.5rem;
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-align: center;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--ui-radius);
+}
+
+.editor-view__wheel-segment-special--bankrupt {
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.3);
+}
+
+.editor-view__wheel-segment-special--freeVowel {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.1);
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
+.editor-view__wheel-segment-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.editor-view__wheel-segment-add-row .editor-view__wheel-segment-add {
+  margin-top: 0;
 }
 
 .editor-view__wheel-settings > label {
@@ -2180,12 +2309,13 @@ textarea,
 
 .editor-view__wheel-segment {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 5.5rem 2.5rem;
+  grid-template-columns: 7.5rem minmax(0, 1fr) 4.5rem 2.5rem;
   gap: 0.5rem;
   align-items: center;
   margin-bottom: 0.5rem;
 
-  input {
+  input,
+  select {
     width: 100%;
     min-width: 0;
     padding: 0.65rem 0.75rem;
@@ -2193,6 +2323,10 @@ textarea,
     background: rgba(0, 0, 0, 0.25);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: var(--ui-radius);
+  }
+
+  select {
+    cursor: pointer;
   }
 
   label {
@@ -2746,6 +2880,10 @@ textarea,
 @media (max-width: 700px) {
   .question-view__answer {
     grid-column: span 12;
+  }
+
+  .duel-panel {
+    top: 9.75rem !important;
   }
 
   .question-view--many-long-answers .question-view__answers .question-view__answer {
@@ -3329,7 +3467,7 @@ textarea,
     position: relative;
     z-index: 2;
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
     gap: 0.5rem;
     margin: 0 0 0.75rem;
   }
@@ -3465,6 +3603,10 @@ textarea,
   .question-view {
     height: calc(100vh - 6.5rem);
     padding: 0.75rem;
+  }
+
+  .wheel-question__wheel-overlay {
+    top: 9.75rem;
   }
 
   .question-view__header,

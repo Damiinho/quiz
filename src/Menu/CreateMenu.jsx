@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { Typography } from "@mui/material";
 import { AppContext } from "../contexts/AppContext";
 import { readQuizFile } from "../utils/quizStorage";
-import { validateQuiz } from "../utils/quizValidation";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import AddIcon from "@mui/icons-material/Add";
 import FileUploadIcon from "@mui/icons-material/FileUpload";
@@ -24,10 +23,10 @@ const CreateMenu = () => {
 
     try {
       const quiz = await readQuizFile(file);
-      const issues = validateQuiz(quiz);
-
-      if (issues.length > 0) {
-        setImportMessage(`Błąd: ${issues[0]}`);
+      // Do edycji wczytujemy quiz bez blokującej walidacji treści -
+      // puste kategorie i pytania bez treści uzupełnia się w edytorze.
+      if (!quiz || typeof quiz !== "object" || !Array.isArray(quiz.categories)) {
+        setImportMessage("Nieprawidłowy plik quizu.");
         return;
       }
 
@@ -46,8 +45,9 @@ const CreateMenu = () => {
 
     try {
       const quiz = parseQuizSpreadsheet(await file.text(), file.name);
-      const issues = validateQuiz(quiz);
-      if (issues.length > 0) throw new Error(issues[0]);
+      if (!quiz || typeof quiz !== "object" || !Array.isArray(quiz.categories)) {
+        throw new Error("Nieprawidłowy arkusz.");
+      }
       setEditingQuiz({ index: null, quiz });
       navigate("/stworz");
     } catch (error) {

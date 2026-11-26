@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { isQuizValid, validateQuiz } from "../src/utils/quizValidation.js";
-import { buildScoreReportRows, compactGameSnapshot, compactQuizLog, getScoreTimeline, restoreQuizProgress } from "../src/utils/gameHistory.js";
+import { buildScoreReportRows, buildPlayerStats, buildEndBonuses, compactGameSnapshot, compactQuizLog, getScoreTimeline, restoreQuizProgress } from "../src/utils/gameHistory.js";
 import { serializeCsv } from "../src/utils/quizStorage.js";
 import { createFreshCategoryIdentity, ensureQuizIdentity } from "../src/utils/quizIdentity.js";
 import { parseQuizSpreadsheet } from "../src/utils/spreadsheetImport.js";
@@ -64,6 +64,17 @@ test("odrzuca odpowiedz, ktorej nie ma na liscie", () => {
 
   assert.equal(isQuizValid(quiz), false);
   assert.match(validateQuiz(quiz)[0], /poprawna odpowied/);
+});
+
+test("sprawdza wszystkie poprawne odpowiedzi wobec listy wariantow", () => {
+  const quiz = structuredClone(validQuiz);
+  quiz.categories[0].list[0].correctAnswer = ["4", "brak-na-liscie"];
+
+  assert.equal(isQuizValid(quiz), false);
+  assert.match(validateQuiz(quiz)[0], /poprawna odpowiedź nie występuje/);
+
+  quiz.categories[0].list[0].correctAnswer = ["3", "4"];
+  assert.equal(isQuizValid(quiz), true);
 });
 
 test("wymaga obrazkow dla kategorii album", () => {
@@ -274,4 +285,39 @@ test("okno odpowiedzi jest otwarte tylko podczas aktywnego timera rundy pisania"
   assert.equal(isAnswerWindowOpen({ ...active, questionData: { acceptingAnswers: true, remainingSeconds: 0 } }), false);
   assert.equal(isAnswerWindowOpen({ ...active, isQuestionActive: false }), false);
   assert.equal(isAnswerWindowOpen({ ...active, isWriting: false }), false);
+});
+
+test("statystyki graczy i bonusy końcowe liczą passa, buzery i najszybszą dłoń", () => {
+  const players = [
+    { name: "Ala", points: 10, wiemLepiejUsed: 0 },
+    { name: "Bartek", points: 4, wiemLepiejUsed: 1 },
+  ];
+  const quizLog = [
+    { type: "QUESTION_DONE", firstBuzzer: { player: "Ala", responseMs: 1800 } },
+    { type: "POINTS_CHANGE", playerIndex: 0, change: 2, before: { gameSettings: { players } }, after: { gameSettings: { players: [{ ...players[0], points: 12 }, players[1]] } } },
+    { type: "POINTS_CHANGE", playerIndex: 0, change: 1, before: { gameSettings: { players } }, after: { gameSettings: { players } } },
+    { type: "QUESTION_DONE", firstBuzzer: { player: "Bartek", responseMs: 900 } },
+    { type: "POINTS_CHANGE", playerIndex: 1, change: -1, before: { gameSettings: { players } }, after: { gameSettings: { players } } },
+  ];
+
+  const stats = buildPlayerStats(quizLog, quizLog.length - 1, players);
+  const ala = stats.find((s) => s.name === "Ala");
+  const bartek = stats.find((s) => s.name === "Bartek");
+
+  assert.equal(ala.longestStreak, 2);
+  assert.equal(ala.firstBuzzers, 1);
+  assert.equal(ala.fastestResponseMs, 1800);
+  assert.equal(bartek.longestStreak, 0);
+  assert.equal(bartek.firstBuzzers, 1);
+  assert.equal(bartek.fastestResponseMs, 900);
+
+  const bonuses = buildEndBonuses(stats, players);
+  const mvp = bonuses.find((b) => b.key === "mvp");
+  const speed = bonuses.find((b) => b.key === "speed");
+  const buzzer = bonuses.find((b) => b.key === "buzzer");
+
+  assert.equal(mvp.playerNames[0], "Ala");
+  assert.equal(mvp.points, 3);
+  assert.equal(speed.playerNames[0], "Bartek");
+  assert.deepEqual(buzzer.playerNames.sort(), ["Ala", "Bartek"]);
 });

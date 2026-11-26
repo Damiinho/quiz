@@ -45,35 +45,69 @@ const getSupabaseRoom = (gameCode) => {
     const channel = supabase.channel(roomName, {
       config: { broadcast: { ack: true, self: false } },
     });
-    room = { channel, ready: null, refs: 0 };
+    room = { name: roomName, channel, refs: 0, destroyed: false, listeners: new Map(), waiters: null, subscribeRequested: false };
     supabaseRooms.set(roomName, room);
   }
   room.refs += 1;
   return room;
 };
 
-const ensureSupabaseRoomConnected = (room) => {
-  if (!room.ready) {
-    room.ready = new Promise((resolve, reject) => {
-      room.channel.subscribe((status) => {
-        if (status === "SUBSCRIBED") resolve();
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
-          reject(new Error(`Supabase Realtime: ${status}`));
-        }
-      });
-    });
-    // Avoid unhandled rejection when a subscriber is removed during a reconnect.
-    room.ready.catch(() => {});
-  }
-  return room.ready;
+const destroySupabaseRoom = (room) => {
+  if (!room || room.destroyed) return;
+  room.destroyed = true;
+  if (supabaseRooms.get(room.name) === room) supabaseRooms.delete(room.name);
+  supabase?.removeChannel(room.channel);
 };
 
-const releaseSupabaseRoom = (gameCode, room) => {
+const releaseSupabaseRoom = (room) => {
+  if (!room) return;
   room.refs = Math.max(0, room.refs - 1);
-  if (room.refs === 0) {
-    supabaseRooms.delete(`sz-game-${gameCode.toLowerCase()}`);
-    supabase?.removeChannel(room.channel);
+  if (room.refs === 0) destroySupabaseRoom(room);
+};
+
+const SUPABASE_READY_TIMEOUT_MS = 20000;
+
+// CHANNEL_ERROR / TIMED_OUT / CLOSED nie kończą czekania: klient phoenix ponawia
+// join automatycznie (rejoinTimer -> joinPush.resend), a ten sam status callback
+// odpala SUBSCRIBED ponownie po udanym rejoin. Czekamy na SUBSCRIBED albo na
+// timeout, po którym niszczymy pokój, żeby kolejna próba użyła świeżego kanału.
+const ensureSupabaseRoomConnected = (room) => {
+  if (room.destroyed) return Promise.reject(new Error("Supabase Realtime: room closed"));
+  if (room.channel.state === "joined") return Promise.resolve();
+  // Świeży kanał phoenix startuje w "closed" - martwy jest dopiero ten, który
+  // już raz subskrybował i spadł z powrotem do "closed" (socket go odłączył).
+  if (room.subscribeRequested && room.channel.state === "closed") {
+    destroySupabaseRoom(room);
+    return Promise.reject(new Error("Supabase Realtime: channel closed"));
   }
+
+  if (!room.subscribeRequested) {
+    room.subscribeRequested = true;
+    room.channel.subscribe((status) => {
+      if (status !== "SUBSCRIBED" || !room.waiters) return;
+      const waiters = [...room.waiters];
+      room.waiters.clear();
+      waiters.forEach((waiter) => {
+        clearTimeout(waiter.timer);
+        waiter.resolve();
+      });
+    });
+  }
+
+  if (!room.waiters) room.waiters = new Set();
+  return new Promise((resolve, reject) => {
+    const waiter = {
+      resolve,
+      timer: setTimeout(() => {
+        room.waiters?.delete(waiter);
+        reject(new Error("Supabase Realtime: timeout"));
+        // "closed" to martwy kanał (socket go odłączył) - niszczymy pokój.
+        // "errored"/"joining" to stan, z którego phoenix sam wychodzi przez rejoin.
+        if (room.channel.state === "closed") destroySupabaseRoom(room);
+      }, SUPABASE_READY_TIMEOUT_MS),
+    };
+    room.waiters.add(waiter);
+  });
 };
 
 const sendSupabase = async (gameCode, event, payload) => {
@@ -81,36 +115,109 @@ const sendSupabase = async (gameCode, event, payload) => {
   try {
     room = getSupabaseRoom(gameCode);
     await ensureSupabaseRoomConnected(room);
+    if (room.destroyed || room.channel.state !== "joined") return false;
     const result = await room.channel.send({ type: "broadcast", event, payload });
     return result === "ok";
   } catch (error) {
     console.error("Supabase Realtime send error:", error);
     return false;
   } finally {
-    if (room) releaseSupabaseRoom(gameCode, room);
+    releaseSupabaseRoom(room);
   }
 };
 
 const subscribeSupabase = (gameCode, event, callback, onConnectionChange = () => {}) => {
   if (!gameCode || !supabase) return null;
-  const room = getSupabaseRoom(gameCode);
-  let active = true;
-  room.channel.on("broadcast", { event }, ({ payload }) => {
-    if (active) callback(payload);
-  });
-  ensureSupabaseRoomConnected(room).then(() => {
-    if (active) onConnectionChange(true);
-  }).catch((error) => {
-    if (active) {
+  let closed = false;
+  let room = null;
+  let retryTimer = null;
+  let healthTimer = null;
+  let attempt = 0;
+
+  const fanout = (payload) => {
+    if (!closed) callback(payload);
+  };
+
+  const detach = () => {
+    if (!room) return;
+    const subs = room.listeners.get(event);
+    if (subs) {
+      subs.delete(fanout);
+      if (subs.size === 0) room.listeners.delete(event);
+    }
+    releaseSupabaseRoom(room);
+    room = null;
+  };
+
+  const scheduleRetry = () => {
+    const delay = Math.min(1000 * 2 ** attempt, 15000);
+    attempt += 1;
+    retryTimer = setTimeout(attach, delay);
+  };
+
+  const attach = () => {
+    if (closed) return;
+    room = getSupabaseRoom(gameCode);
+
+    // Jeden binding "broadcast" na (pokój, event) - fan-out do subskrybentów,
+    // żeby resubskrypcje nie kumulowały martwych listenerów na kanale.
+    let subs = room.listeners.get(event);
+    if (!subs) {
+      subs = new Set();
+      room.listeners.set(event, subs);
+      room.channel.on("broadcast", { event }, ({ payload }) => {
+        subs.forEach((fn) => {
+          try {
+            fn(payload);
+          } catch (error) {
+            console.error("Supabase broadcast handler error:", error);
+          }
+        });
+      });
+    }
+    subs.add(fanout);
+
+    ensureSupabaseRoomConnected(room).then(() => {
+      attempt = 0;
+      if (!closed) onConnectionChange(true);
+    }).catch((error) => {
+      if (closed) return;
       console.error("Supabase Realtime subscription error:", error);
       onConnectionChange(false);
+      detach();
+      scheduleRetry();
+    });
+
+    // Health-check: jeśli pokój został zniszczony pod subskrypcją albo kanał
+    // przeszedł w "closed" (np. rozłączenie socketu), subskrybent dowiaduje się
+    // o tym dopiero tutaj i może się przebudować.
+    if (!healthTimer) {
+      healthTimer = setInterval(() => {
+        if (closed || !room) return;
+        if (room.destroyed || room.channel.state === "closed") {
+          onConnectionChange(false);
+          detach();
+          scheduleRetry();
+          return;
+        }
+        if (room.channel.state !== "joined") {
+          ensureSupabaseRoomConnected(room)
+            .then(() => { if (!closed && room && !room.destroyed) onConnectionChange(true); })
+            .catch(() => {});
+        }
+      }, 15000);
     }
-  });
+  };
+
+  attach();
+
   return {
     close: () => {
-      if (!active) return;
-      active = false;
-      releaseSupabaseRoom(gameCode, room);
+      if (closed) return;
+      closed = true;
+      clearTimeout(retryTimer);
+      clearInterval(healthTimer);
+      detach();
     },
   };
 };
@@ -153,24 +260,28 @@ export const syncStateToCloud = async (gameCode, state, provider) => {
   }
 };
 
-export const hitBuzzer = (gameCode, playerName, provider) => publishEvent(gameCode, {
-  type: "BUZZER", player: playerName, time: Date.now(),
+export const hitBuzzer = (gameCode, playerName, playerId, provider) => publishEvent(gameCode, {
+  type: "BUZZER", player: playerName, playerId, time: Date.now(),
 }, provider);
 
-export const joinGame = (gameCode, playerName, provider) => publishEvent(gameCode, {
-  type: "JOIN", player: playerName, time: Date.now(),
+export const joinGame = (gameCode, playerName, playerId, attemptId, provider) => publishEvent(gameCode, {
+  type: "JOIN", player: playerName, playerId, attemptId, time: Date.now(),
 }, provider);
 
-export const hitWiemLepiej = (gameCode, playerName, provider) => publishEvent(gameCode, {
-  type: "WIEM_LEPIEJ", player: playerName, time: Date.now(),
+export const hitWiemLepiej = (gameCode, playerName, playerId, provider) => publishEvent(gameCode, {
+  type: "WIEM_LEPIEJ", player: playerName, playerId, time: Date.now(),
 }, provider);
 
-export const submitBid = (gameCode, playerName, amount, provider) => publishEvent(gameCode, {
-  type: "BID", player: playerName, amount: parseInt(amount, 10), time: Date.now(),
-}, provider);
+export const submitBid = (gameCode, playerName, amount, playerId, provider) => {
+  const parsedAmount = parseInt(amount, 10);
+  if (!Number.isFinite(parsedAmount)) return Promise.resolve(false);
+  return publishEvent(gameCode, {
+    type: "BID", player: playerName, amount: parsedAmount, playerId, time: Date.now(),
+  }, provider);
+};
 
-export const submitAnswer = (gameCode, playerName, answer, isConfirmed = false, eventId = null, provider) => publishEvent(gameCode, {
-  type: "ANSWER", player: playerName, answer, isConfirmed, eventId, time: Date.now(),
+export const submitAnswer = (gameCode, playerName, answer, isConfirmed = false, eventId = null, playerId = null, provider) => publishEvent(gameCode, {
+  type: "ANSWER", player: playerName, answer, isConfirmed, eventId, playerId, time: Date.now(),
 }, provider);
 
 export const acknowledgeAnswer = (gameCode, playerName, eventId, provider) => {
@@ -180,9 +291,67 @@ export const acknowledgeAnswer = (gameCode, playerName, eventId, provider) => {
   }, provider);
 };
 
-export const sendWheelControl = (gameCode, playerName, action, provider) => publishEvent(gameCode, {
-  type: "WHEEL_CONTROL", player: playerName, action, time: Date.now(),
+export const sendWheelControl = (gameCode, playerName, action, playerId, provider, extra = {}) => publishEvent(gameCode, {
+  type: "WHEEL_CONTROL", player: playerName, action, playerId, time: Date.now(), ...extra,
 }, provider);
+
+export const submitBet = (gameCode, playerName, target, amount, betId, playerId, provider) => {
+  const parsedAmount = parseInt(amount, 10);
+  if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return Promise.resolve(false);
+  return publishEvent(gameCode, {
+    type: "BET", player: playerName, target, amount: parsedAmount, betId, playerId, time: Date.now(),
+  }, provider);
+};
+
+export const submitBettingBet = (gameCode, playerName, choice, playerId, provider) => publishEvent(gameCode, {
+  type: "BETTING_BET", player: playerName, choice, playerId, time: Date.now(),
+}, provider);
+
+export const sendBrzytwa = (gameCode, playerName, playerId, provider) => publishEvent(gameCode, {
+  type: "BRZYTWA", player: playerName, playerId, time: Date.now(),
+}, provider);
+
+export const sendAnswerPick = (gameCode, playerName, answer, playerId, provider) => publishEvent(gameCode, {
+  type: "ANSWER_PICK", player: playerName, answer, playerId, time: Date.now(),
+}, provider);
+
+export const sendPlayerKick = (gameCode, playerName, provider, playerId = null) => publishEvent(gameCode, {
+  type: "PLAYER_KICKED", player: playerName, playerId, time: Date.now(),
+}, provider);
+
+export const sendPing = (gameCode, playerName, playerId, provider) => publishEvent(gameCode, {
+  type: "PING", player: playerName, playerId, time: Date.now(),
+}, provider);
+
+export const sendPickCategory = (gameCode, playerName, category, playerId, provider) => publishEvent(gameCode, {
+  type: "PICK_CATEGORY", player: playerName, category, playerId, time: Date.now(),
+}, provider);
+
+export const sendPickAnswerer = (gameCode, playerName, target, playerId, provider) => publishEvent(gameCode, {
+  type: "PICK_ANSWERER", player: playerName, target, playerId, time: Date.now(),
+}, provider);
+
+export const sendDuelPick = (gameCode, playerName, first, second, playerId, provider) => publishEvent(gameCode, {
+  type: "DUEL_PICK", player: playerName, first, second, playerId, time: Date.now(),
+}, provider);
+
+export const concedeWiemLepiej = (gameCode, playerName, playerId, provider) => publishEvent(gameCode, {
+  type: "WIEM_LEPIEJ_CONCEDE", player: playerName, playerId, time: Date.now(),
+}, provider);
+
+export const sendPlayerId = (gameCode, playerName, playerId, attemptId, provider) => {
+  if (!gameCode || !playerName || !playerId) return Promise.resolve(false);
+  return publishEvent(gameCode, {
+    type: "PLAYER_ID", player: playerName, playerId, attemptId, time: Date.now(),
+  }, provider);
+};
+
+export const sendJoinRejected = (gameCode, playerName, attemptId, provider) => {
+  if (!gameCode || !playerName || !attemptId) return Promise.resolve(false);
+  return publishEvent(gameCode, {
+    type: "JOIN_REJECTED", player: playerName, attemptId, time: Date.now(),
+  }, provider);
+};
 
 export const requestGameState = (gameCode, provider) => publishEvent(gameCode, {
   type: "STATE_REQUEST", time: Date.now(),

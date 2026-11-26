@@ -7,6 +7,7 @@ const SUPPORTED_CATEGORY_TYPES = [
   "album",
   "openAnswer",
   "wheel",
+  "circle",
 ];
 
 const hasText = (value) => typeof value === "string" && value.trim().length > 0;
@@ -66,8 +67,9 @@ export const validateQuiz = (quiz) => {
       issues.push(`${categoryLabel}: czas licytacji musi być większy od zera.`);
     }
 
-    if (!hasList(category.list)) {
-      issues.push(`${categoryLabel}: kategoria nie ma pytań.`);
+    // Kategoria bez pytań jest dozwolona - import nie jest blokowany,
+    // a gra i edytor obsługują puste listy.
+    if (!Array.isArray(category.list) || category.list.length === 0) {
       return;
     }
 
@@ -114,13 +116,19 @@ export const validateQuiz = (quiz) => {
         issues.push(`${questionLabel}: brakuje treści pytania.`);
       }
 
-      if (["standard", "illustrated"].includes(type)) {
+      if (["standard", "illustrated", "circle"].includes(type)) {
         if (!hasList(question.correctAnswer)) {
           issues.push(`${questionLabel}: brakuje poprawnej odpowiedzi.`);
         }
 
-        if (question.answers && !question.answers.includes(question.correctAnswer?.[0])) {
-          issues.push(`${questionLabel}: poprawna odpowiedź nie występuje na liście odpowiedzi.`);
+        if (Array.isArray(question.answers)) {
+          const correctAnswers = Array.isArray(question.correctAnswer) ? question.correctAnswer : [];
+          const missingAnswers = correctAnswers.filter(
+            (answer) => answer && !question.answers.includes(answer)
+          );
+          if (missingAnswers.length > 0) {
+            issues.push(`${questionLabel}: poprawna odpowiedź nie występuje na liście odpowiedzi.`);
+          }
         }
       }
 

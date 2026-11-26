@@ -7,6 +7,8 @@ import QuizLog from "./Game/QuizLog";
 import Ranking from "./Ranking";
 import HistoryIcon from "@mui/icons-material/History";
 import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
+import CasinoIcon from "@mui/icons-material/Casino";
+import { getCategoryTypeIcons } from "../utils/categoryIcons";
 
 const getCategoryCardBackground = (index, accent) => {
   if (accent) return `color-mix(in srgb, ${accent} 45%, transparent)`;
@@ -186,6 +188,10 @@ const Game = () => {
     appSettings,
     buzzerQueue,
     setBuzzerQueue,
+    pendingPicks,
+    approvePendingPick,
+    rejectPendingPick,
+    chooser,
   } = useContext(AppContext);
 
   // Globalne skróty klawiszowe dla Undo / Redo w trakcie gry
@@ -244,13 +250,34 @@ const Game = () => {
     return shuffleCategories(groupedCategories, categoryShuffleVersion);
   }, [categoryShuffleVersion, gameSettings.quiz?.categories]);
 
+  const handleRandomCategorySelect = useCallback(() => {
+    const candidates = orderedCategories.filter((category) => getUnusedQuestionsCount(category) > 0);
+    if (candidates.length === 0) return;
+    const pick = candidates[Math.floor(Math.random() * candidates.length)];
+    handleCategorySelect(pick);
+  }, [orderedCategories, handleCategorySelect]);
+
   const firstBuzzer = buzzerQueue.length > 0 ? buzzerQueue[0] : null;
   const otherBuzzers = buzzerQueue.length > 1 ? buzzerQueue.slice(1) : [];
 
   return (
     <div className={isQuestionActive ? "game-shell game-shell--question" : "game-shell game-shell--categories"} style={{ width: "100%", maxWidth: isQuestionActive ? "none" : "min(100%, 1400px)", margin: "0 auto" }}>
       <Ranking open={isRankingOpen} onClose={() => setIsRankingOpen(false)} />
-      
+
+      {/* Powiadomienia o wyborach graczy do zatwierdzenia */}
+      {pendingPicks.map((pick) => (
+        <div key={pick.nonce} style={{ position: "fixed", top: "20px", left: "50%", transform: "translateX(-50%)", zIndex: "var(--layer-game-buzzer, 70)", background: "rgba(234,179,8,0.95)", color: "#000", padding: "14px 22px", borderRadius: "14px", fontWeight: 900, display: "flex", alignItems: "center", gap: "14px", boxShadow: "0 10px 40px rgba(0,0,0,0.5)", flexWrap: "wrap", justifyContent: "center" }}>
+          <span>
+            {pick.kind === "category" && `${pick.player} wybrał kategorię: ${pick.value}`}
+            {pick.kind === "answerer" && `${pick.player} wybrał odpowiadającego: ${pick.value}`}
+            {pick.kind === "duel" && `${pick.player} wybrał przeciwnika: ${pick.value}`}
+            {pick.kind === "answerOption" && `${pick.player} wybrał odpowiedź${pick.target === "challenger" ? " (wyzwanie)" : ""}: ${String(pick.value).slice(0, 60)}`}
+          </span>
+          <button onClick={() => approvePendingPick(pick.nonce)} style={{ background: "#16a34a", color: "#fff", border: "none", padding: "8px 16px", borderRadius: "10px", cursor: "pointer", fontWeight: 900 }}>✓ ZATWIERDŹ</button>
+          <button onClick={() => rejectPendingPick(pick.nonce)} style={{ background: "#dc2626", color: "#fff", border: "none", padding: "8px 16px", borderRadius: "10px", cursor: "pointer", fontWeight: 900 }}>✗ ODRZUĆ</button>
+        </div>
+      ))}
+
       {/* Buzzer Notification Overlay */}
       {firstBuzzer && (
         <div className="game-buzzer-overlay" style={{
@@ -444,6 +471,13 @@ const Game = () => {
                 <HistoryIcon fontSize="small" /> Historia <span>{quizLog.length}</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={handleRandomCategorySelect}
+              aria-label="Wylosuj kategorię"
+            >
+              <CasinoIcon fontSize="small" /> Losuj
+            </button>
           </div>
           <Results
             mobileOpen={mobilePanel === "results"}
@@ -475,7 +509,11 @@ const Game = () => {
             >
               KATEGORIE
             </h1>
-            
+            {chooser && (
+              <div style={{ marginTop: "10px", color: "rgba(255,255,255,0.65)", fontWeight: 800, fontSize: "0.95rem", textTransform: "uppercase", letterSpacing: "1px" }}>
+                Wyznacza: <span style={{ color: "#eab308" }}>{chooser}</span>
+              </div>
+            )}
           </div>
           
           <div 
@@ -490,12 +528,23 @@ const Game = () => {
               const isActive = unusedQuestionsCount > 0;
               const cardBg = getCategoryCardBackground(index, category.accent);
               const dynamicSize = getDynamicFontSize(category.name, boardScale.titleSize);
+              const categoryIcons = getCategoryTypeIcons(category, gameSettings.quiz?.answererMode === "buzzer");
 
               return (
                 <div 
                   key={index} 
                   className={`quiz-card quiz-card--${getCategoryLengthClass(category.name)}`.trim()} 
+                  role="button"
+                  tabIndex={isActive ? 0 : -1}
+                  aria-disabled={!isActive}
                   onClick={() => isActive && handleCategorySelect(category)}
+                  onKeyDown={(event) => {
+                    if (!isActive) return;
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      handleCategorySelect(category);
+                    }
+                  }}
                   style={{ 
                     opacity: isActive ? 1 : 0.4, 
                     cursor: isActive ? "pointer" : "not-allowed",
@@ -512,9 +561,20 @@ const Game = () => {
                     boxShadow: isActive ? "0 10px 30px rgba(0,0,0,0.3)" : "none",
                     transition: "all 0.3s ease",
                     overflow: "hidden",
-                    wordBreak: "normal"
+                    wordBreak: "normal",
+                    position: "relative"
                   }}
                 >
+                  {categoryIcons.length > 0 && (
+                    <div style={{ position: "absolute", top: "10px", left: "12px", display: "flex", gap: "6px", zIndex: 2 }}>
+                      {categoryIcons.map((Icon, iconIndex) => (
+                        <Icon
+                          key={iconIndex}
+                          sx={{ fontSize: "1.15rem", color: "rgba(255,255,255,0.85)", filter: "drop-shadow(0 1px 3px rgba(0,0,0,0.6))" }}
+                        />
+                      ))}
+                    </div>
+                  )}
                   <h3
                     className="quiz-card__title"
                     style={{
@@ -546,7 +606,38 @@ const Game = () => {
             })}
           </div>
 
-          <div className="category-screen__ranking" style={{ textAlign: "center" }}>
+          <div className="category-screen__ranking" style={{ textAlign: "center", display: "flex", gap: "12px", justifyContent: "center", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={handleRandomCategorySelect}
+              aria-label="Wylosuj kategorię"
+              style={{
+                background: "rgba(234, 179, 8, 0.12)",
+                color: "#eab308",
+                border: "1px solid rgba(234, 179, 8, 0.35)",
+                padding: "16px 24px",
+                borderRadius: "12px",
+                fontWeight: "800",
+                cursor: "pointer",
+                fontSize: "1rem",
+                textTransform: "uppercase",
+                letterSpacing: "1px",
+                transition: "all 0.2s",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px"
+              }}
+              onMouseOver={(e) => {
+                e.currentTarget.style.background = "rgba(234, 179, 8, 0.22)";
+                e.currentTarget.style.transform = "translateY(-2px)";
+              }}
+              onMouseOut={(e) => {
+                e.currentTarget.style.background = "rgba(234, 179, 8, 0.12)";
+                e.currentTarget.style.transform = "translateY(0)";
+              }}
+            >
+              <CasinoIcon fontSize="small" /> LOSUJ KATEGORIĘ
+            </button>
             <button 
               onClick={() => setIsRankingOpen(true)}
               style={{ 

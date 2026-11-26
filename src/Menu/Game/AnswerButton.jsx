@@ -13,6 +13,9 @@ const AnswerButton = ({
   isCorrect,
   isSelected,
   isWrong,
+  isEliminated = false,
+  isClaimed = false,
+  isChallenged = false,
   hasImage,
   disabled,
   onSelect,
@@ -24,6 +27,10 @@ const AnswerButton = ({
     isCorrect && "question-view__answer--correct",
     isSelected && "question-view__answer--selected",
     isWrong && "question-view__answer--wrong",
+    isEliminated && "question-view__answer--eliminated",
+    isClaimed && "question-view__answer--claimed",
+    isChallenged && "question-view__answer--challenged",
+    isClaimed && isChallenged && "question-view__answer--claimed-challenged",
   ].filter(Boolean).join(" ");
 
   return (
@@ -31,11 +38,11 @@ const AnswerButton = ({
       type="button"
       className={`question-view__answer ${answerLengthClass} ${answerMediaClass} ${stateClasses}`}
       onClick={onSelect}
-      disabled={disabled}
+      disabled={disabled || isEliminated}
       aria-pressed={isSelected}
       aria-label={`Odpowiedź ${answerLetter}: ${answer}`}
     >
-      <span className="question-view__answer-letter">{answerLetter}</span>
+      <span className="question-view__answer-letter">{isEliminated ? "✕" : answerLetter}</span>
       <span className="question-view__answer-text">{answer}</span>
     </button>
   );
@@ -47,6 +54,9 @@ AnswerButton.propTypes = {
   isCorrect: PropTypes.bool.isRequired,
   isSelected: PropTypes.bool.isRequired,
   isWrong: PropTypes.bool.isRequired,
+  isEliminated: PropTypes.bool,
+  isClaimed: PropTypes.bool,
+  isChallenged: PropTypes.bool,
   hasImage: PropTypes.bool.isRequired,
   disabled: PropTypes.bool.isRequired,
   onSelect: PropTypes.func.isRequired,

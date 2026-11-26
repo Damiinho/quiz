@@ -27,6 +27,8 @@ const getActionBadge = (type) => {
       return { label: "NOWY GRACZ", color: "#06b6d4" };
     case "PLAYER_REMOVED":
       return { label: "USUNIĘTO", color: "#f43f5e" };
+    case "PLAYER_APPROVED":
+      return { label: "ZATWIERDZONO", color: "#10b981" };
     case "WIEM_LEPIEJ":
       return { label: "WIEM LEPIEJ", color: "#a855f7" };
     case "AUCTION_BID":

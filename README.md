@@ -29,18 +29,31 @@ Lokalna aplikacja quizowa zbudowana w React + Vite. Projekt sluzy do prowadzenia
 
 ## Struktura
 
-- `src/contexts/AppContext.jsx` - globalny stan aplikacji, zapis gry i lista quizow.
+- `src/App.jsx` - router ekranow (lazy loading tras) i glowne uklady.
+- `src/contexts/AppContext.jsx` - globalny stan gry, undo/redo przez snapshoty, zapis do localStorage i synchronizacja z backendem online.
 - `src/data/defaultQuizzes.jsx` - wbudowane quizy.
 - `src/utils/quizStorage.js` - localStorage, eksport, import i serializacja quizow.
 - `src/utils/quizValidation.js` - walidator struktury quizu.
-- `src/Menu.jsx` - prosty router ekranow.
-- `src/Menu/CreateNew.jsx` - wejscie do edytora quizu.
-- `src/Menu/QuizEditor.jsx` - kreator i edytor quizow, kategorii oraz pytan.
+- `src/utils/quizIdentity.js` - stabilne identyfikatory quizow, kategorii i pytan.
+- `src/utils/gameHistory.js` - snapshoty stanu gry, log akcji, osie czasu punktow i raporty CSV.
+- `src/utils/cloudSync.js` - transport online: ntfy (fallback) lub Supabase Realtime (broadcast per pokoj).
+- `src/utils/answerWindow.js` - okno czasowe przyjmowania odpowiedzi.
+- `src/utils/spreadsheetImport.js` - import pytan z arkusza CSV.
+- `src/utils/wheelGame.js` - logika kola fortuny.
+- `src/Header.jsx`, `src/DynamicBackground.jsx`, `src/RouteErrorBoundary.jsx` - elementy wspolne UI.
+- `src/Menu/Start.jsx` - ekran startowy.
+- `src/Menu/CreateMenu.jsx`, `src/Menu/ReadySet.jsx` - wybor trybu i gotowych zestawow.
+- `src/Menu/Players.jsx` - dodawanie graczy przed gra.
+- `src/Menu/CreateNew.jsx`, `src/Menu/QuizEditor.jsx` - kreator i edytor quizow, kategorii oraz pytan.
 - `src/Menu/ComposeSet.jsx` - komponowanie zestawu z istniejacych kategorii.
-- `src/Menu/Game.jsx` - wybor kategorii i widok rozgrywki.
-- `src/Menu/Game/Question.jsx` - logika pojedynczego pytania.
-- `src/Menu/Game/Results.jsx` - panel wynikow.
-- `src/Menu/Ranking.jsx` - ranking koncowy.
+- `src/Menu/Settings.jsx` - ustawienia wygladu i dzwiekow.
+- `src/Menu/Game.jsx` - tablica kategorii i widok rozgrywki.
+- `src/Menu/Game/Question.jsx` - logika pojedynczego pytania (timery, typy rund).
+- `src/Menu/Game/AnswerButton.jsx`, `src/Menu/Game/GameTimer.jsx`, `src/Menu/Game/WheelQuestion.jsx`, `src/Menu/Game/QuizLog.jsx`, `src/Menu/Game/Results.jsx` - komponenty planszy gry.
+- `src/Menu/PlayerView.jsx` - mobilny widok gracza (buzzer, odpowiedzi, licytacja, rysowanie).
+- `src/Menu/Ranking.jsx` - ranking koncowy z wykresem punktow.
+- `tests/` - testy jednostkowe (`node --test`), `e2e/` - testy Playwright.
+- `docs/supabase-realtime-setup.md` - konfiguracja backendu Supabase.
 - `public/images` i `public/birds` - zasoby multimedialne.
 
 ## Uruchamianie

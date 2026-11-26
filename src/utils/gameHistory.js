@@ -118,6 +118,190 @@ export const getScoreTimeline = (quizLog = [], undoPointer = quizLog.length - 1,
   };
 };
 
+const createEmptyPlayerStats = (name) => ({
+  name,
+  positiveChanges: 0,
+  negativeChanges: 0,
+  pointsGained: 0,
+  currentStreak: 0,
+  longestStreak: 0,
+  firstBuzzers: 0,
+  buzzCount: 0,
+  fastestResponseMs: null,
+  longestLossStreak: 0,
+  currentLossStreak: 0,
+  riskWins: 0,
+  pointsByCategory: {},
+});
+
+export const buildPlayerStats = (quizLog = [], undoPointer = quizLog.length - 1, players = [], quiz = null) => {
+  const riskCategoryNames = new Set(
+    (quiz?.categories || [])
+      .filter((cat) => ["auction", "wheel", "duel"].includes(cat?.type))
+      .map((cat) => cat.name)
+  );
+  const activeLog = (quizLog || []).slice(0, Math.max(0, undoPointer + 1));
+  const statsByName = new Map((players || []).map((player) => [player.name, createEmptyPlayerStats(player.name)]));
+  const ensureStats = (name) => {
+    if (!statsByName.has(name)) statsByName.set(name, createEmptyPlayerStats(name));
+    return statsByName.get(name);
+  };
+
+  activeLog.forEach((entry) => {
+    if (entry.type === "QUESTION_DONE") {
+      const buzzers = Array.isArray(entry.buzzers) && entry.buzzers.length > 0
+        ? entry.buzzers
+        : (entry.firstBuzzer ? [entry.firstBuzzer] : []);
+      if (buzzers.length > 0 && buzzers[0].player) {
+        const firstStats = ensureStats(buzzers[0].player);
+        firstStats.firstBuzzers += 1;
+      }
+      // BŁYSKAWICA: liczymy tylko buzz zakończony poprawną odpowiedzią.
+      // Wpisy sprzed tej zmiany nie mają correctBuzzes - dla nich
+      // zachowujemy stare liczenie po wszystkich buzzerach.
+      const hasCorrectBuzzData = Array.isArray(entry.correctBuzzes);
+      const correctBuzzNames = hasCorrectBuzzData
+        ? new Set(entry.correctBuzzes.map((b) => String(b?.player || "").toLowerCase()))
+        : null;
+      buzzers.forEach((buzzer) => {
+        if (!buzzer?.player) return;
+        const buzzerStats = ensureStats(buzzer.player);
+        buzzerStats.buzzCount += 1;
+        const countsForSpeed = !hasCorrectBuzzData
+          || correctBuzzNames.has(String(buzzer.player).toLowerCase());
+        const responseMs = Number(buzzer.responseMs);
+        if (countsForSpeed && Number.isFinite(responseMs) && (buzzerStats.fastestResponseMs === null || responseMs < buzzerStats.fastestResponseMs)) {
+          buzzerStats.fastestResponseMs = responseMs;
+        }
+      });
+    }
+
+    // Akcje koła fortuny nie tworzą wpisów POINTS_CHANGE - punkty
+    // wygranej są doliczane przez recordWheelRoundAction. Liczymy
+    // dodatni wynik punktowy z migawki jako wygraną w kole (RYZYKANT).
+    if (entry.type === "WHEEL_ROUND_ACTION") {
+      const beforePlayers = entry.before?.gameSettings?.players || [];
+      const afterPlayers = entry.after?.gameSettings?.players || [];
+      const wheelCategoryName = entry.after?.selectedCategoryName || entry.before?.selectedCategoryName;
+      if (wheelCategoryName && riskCategoryNames.has(wheelCategoryName)) {
+        afterPlayers.forEach((player, index) => {
+          const delta = (Number(player?.points) || 0) - (Number(beforePlayers[index]?.points) || 0);
+          if (delta > 0 && player?.name) ensureStats(player.name).riskWins += 1;
+        });
+      }
+    }
+
+    if (entry.type !== "POINTS_CHANGE") return;
+    const playerIndex = Number(entry.playerIndex);
+    const playerName = entry.after?.gameSettings?.players?.[playerIndex]?.name
+      || entry.before?.gameSettings?.players?.[playerIndex]?.name;
+    const delta = Number(entry.change) || 0;
+    if (!playerName || delta === 0) return;
+
+    const playerStats = ensureStats(playerName);
+    if (delta > 0) {
+      playerStats.positiveChanges += 1;
+      playerStats.pointsGained += delta;
+      playerStats.currentStreak += 1;
+      playerStats.longestStreak = Math.max(playerStats.longestStreak, playerStats.currentStreak);
+      playerStats.currentLossStreak = 0;
+      if (riskCategoryNames.has(entry.categoryName)) playerStats.riskWins += 1;
+      if (entry.categoryName) {
+        playerStats.pointsByCategory[entry.categoryName] = (playerStats.pointsByCategory[entry.categoryName] || 0) + delta;
+      }
+    } else {
+      playerStats.negativeChanges += 1;
+      playerStats.currentStreak = 0;
+      playerStats.currentLossStreak += 1;
+      playerStats.longestLossStreak = Math.max(playerStats.longestLossStreak, playerStats.currentLossStreak);
+    }
+  });
+
+  return [...statsByName.values()];
+};
+
+// Przy remisach punkty bonusu dzielą się na liczbę współdzielących
+// i zaokrągla do połówek w górę.
+const shareBonusPoints = (points, count) => {
+  const share = (Number(points) || 0) / Math.max(1, count);
+  return Math.ceil(share * 2) / 2;
+};
+
+export const buildEndBonuses = (playerStats = [], players = [], wheelChampionBonus = 5) => {
+  const bonuses = [];
+  const withStats = (playerStats || []).filter((stats) => stats.longestStreak > 0 || stats.firstBuzzers > 0 || stats.pointsGained > 0 || stats.longestLossStreak > 0 || stats.riskWins > 0);
+  if (withStats.length === 0) return bonuses;
+
+  const mvp = [...withStats].sort((a, b) =>
+    (b.longestStreak - a.longestStreak) || (b.pointsGained - a.pointsGained) || (b.positiveChanges - a.positiveChanges)
+  )[0];
+  if (mvp && mvp.longestStreak > 0) {
+    bonuses.push({ key: "mvp", title: "MISTRZ WIECZORU", description: `Najdłuższa passa: ${mvp.longestStreak} trafień z rzędu`, points: 3, playerNames: [mvp.name] });
+  }
+
+  const speedsters = withStats.filter((stats) => stats.fastestResponseMs !== null);
+  if (speedsters.length > 0) {
+    const fastest = [...speedsters].sort((a, b) => a.fastestResponseMs - b.fastestResponseMs)[0];
+    bonuses.push({ key: "speed", title: "BŁYSKAWICA", description: `Najszybsza poprawna odpowiedź: ${Math.round(fastest.fastestResponseMs / 100) / 10}s`, points: 2, playerNames: [fastest.name] });
+  }
+
+  const buzzerKings = withStats.filter((stats) => stats.firstBuzzers > 0);
+  if (buzzerKings.length > 0) {
+    const topBuzzers = [...buzzerKings].sort((a, b) => b.firstBuzzers - a.firstBuzzers);
+    const bestCount = topBuzzers[0].firstBuzzers;
+    const winners = topBuzzers.filter((stats) => stats.firstBuzzers === bestCount).map((stats) => stats.name);
+    if (bestCount > 0) {
+      bonuses.push({ key: "buzzer", title: "REKIN", description: `${bestCount} pierwszych zgłoszeń`, points: shareBonusPoints(2, winners.length), playerNames: winners });
+    }
+  }
+
+  const riskTakers = withStats.filter((stats) => stats.riskWins > 0);
+  if (riskTakers.length > 0) {
+    const best = [...riskTakers].sort((a, b) => b.riskWins - a.riskWins)[0];
+    const tied = riskTakers.filter((stats) => stats.riskWins === best.riskWins).map((stats) => stats.name);
+    bonuses.push({ key: "risk", title: "RYZYKANT", description: `${best.riskWins} wygranych w licytacjach, kołach i pojedynkach`, points: shareBonusPoints(2, tied.length), playerNames: tied });
+  }
+
+  // SERIA POMYŁEK: wygrywa gracz z najdłuższą serią pudłospustów —
+  // także gdy nikt nie dobija do 4 (wtedy i tak ktoś dostaje punkt).
+  // Przy remisie punkty dzielą się między współdzielących.
+  const lossCandidates = withStats.filter((stats) => stats.longestLossStreak > 0);
+  if (lossCandidates.length > 0) {
+    const bestLoss = Math.max(...lossCandidates.map((stats) => stats.longestLossStreak));
+    const lossWinners = lossCandidates
+      .filter((stats) => stats.longestLossStreak === bestLoss)
+      .map((stats) => stats.name);
+    bonuses.push({
+      key: "lossstreak",
+      title: "SERIA POMYŁEK",
+      description: `${bestLoss} pudłospustów z rzędu — sportowa zaliczka`,
+      points: shareBonusPoints(1, lossWinners.length),
+      playerNames: lossWinners,
+    });
+  }
+
+  const wheelBonusPoints = Number(wheelChampionBonus);
+  const wheelRacers = (players || []).filter((player) => (Number(player.wheelPoints) || 0) > 0);
+  if (wheelRacers.length > 0 && Number.isFinite(wheelBonusPoints) && wheelBonusPoints > 0) {
+    const wheelSorted = [...wheelRacers].sort((a, b) =>
+      (Number(b.wheelPoints) || 0) - (Number(a.wheelPoints) || 0)
+    );
+    const wheelBestPoints = Number(wheelSorted[0].wheelPoints) || 0;
+    const wheelTied = wheelSorted
+      .filter((player) => (Number(player.wheelPoints) || 0) === wheelBestPoints)
+      .map((player) => player.name);
+    bonuses.push({
+      key: "wheel",
+      title: "KOLARZ",
+      description: `${wheelBestPoints} pkt zdobytych w kole fortuny`,
+      points: shareBonusPoints(wheelBonusPoints, wheelTied.length),
+      playerNames: wheelTied,
+    });
+  }
+
+  return bonuses;
+};
+
 export const buildScoreReportRows = (players, scoreTimeline) => {
   const rankingRows = [...(players || [])]
     .sort((first, second) => (Number(second.points) || 0) - (Number(first.points) || 0))

@@ -661,7 +661,7 @@ export const defaultQuizzes = [
         }, 
                        {
           name: "Recytacja",
-          type: "standard",
+          type: "circle",
           list: [
             {
               no: 1,

@@ -31,6 +31,7 @@ const categoryTypes = [
   { value: "album", label: "Album" },
   { value: "openAnswer", label: "Napisz odpowiedź" },
   { value: "wheel", label: "Koło fortuny" },
+  { value: "circle", label: "Kołowa" },
 ];
 
 const emptyQuestionForm = {
@@ -47,25 +48,35 @@ const emptyQuestionForm = {
   images: "",
   timerSeconds: 30,
   hiddenQuestion: "",
+  betting: false,
   wheelSegments: [
-    { value: "1", weight: 20 },
-    { value: "2", weight: 20 },
-    { value: "5", weight: 15 },
-    { value: "10", weight: 10 },
-    { value: "0", weight: 20 },
-    { value: "bankrupt", weight: 5 },
-    { value: "freeVowel", weight: 10 },
+    { kind: "points", value: "1", weight: 20 },
+    { kind: "points", value: "2", weight: 20 },
+    { kind: "points", value: "5", weight: 15 },
+    { kind: "points", value: "10", weight: 10 },
+    { kind: "points", value: "0", weight: 20 },
+    { kind: "bankrupt", value: "bankrupt", weight: 5 },
+    { kind: "freeVowel", value: "freeVowel", weight: 10 },
   ],
   vowelCost: 2,
   wheelHint: "",
+  wheelCategory: "",
 };
 
 const getFilledAnswers = (answers = []) => answers.filter(answer => answer.trim());
 
+const getWheelSegmentKind = (value) => {
+  const normalized = String(value ?? "").trim();
+  if (normalized === "bankrupt") return "bankrupt";
+  if (normalized === "freeVowel") return "freeVowel";
+  return "points";
+};
+
 const getWheelSegmentForm = (segments = []) => segments.map((segment) => {
   const value = segment && typeof segment === "object" ? segment.value : segment;
   const weight = segment && typeof segment === "object" ? segment.weight : 1;
-  return { value: String(value ?? ""), weight: Number(weight) || 1 };
+  const kind = segment && typeof segment === "object" && segment.kind ? segment.kind : getWheelSegmentKind(value);
+  return { kind, value: String(value ?? ""), weight: Number(weight) || 1 };
 });
 
 const moveArrayItem = (items, fromIndex, toIndex) => {
@@ -106,6 +117,9 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
   const [quizDescription, setQuizDescription] = useState(recoveredDraft?.quizDescription || initialQuiz?.description || "");
   const [validationIssues, setValidationIssues] = useState([]);
   const [randomizeQuestions, setRandomizeQuestions] = useState(recoveredDraft?.randomizeQuestions ?? initialQuiz?.randomizeQuestions ?? false);
+  const [pointsPerQuestion, setPointsPerQuestion] = useState(recoveredDraft?.pointsPerQuestion ?? initialQuiz?.pointsPerQuestion ?? 10);
+  const [brzytwaEnabled, setBrzytwaEnabled] = useState(recoveredDraft?.brzytwaEnabled ?? initialQuiz?.brzytwaEnabled ?? true);
+  const [answererMode, setAnswererMode] = useState(recoveredDraft?.answererMode ?? initialQuiz?.answererMode ?? "pick");
   const [categories, setCategories] = useState(
     () => (recoveredDraft?.categories || initialQuiz?.categories || []).map((category, index) => ensureCategoryIdentity({ type: "standard", ...category }, index, initialQuiz?.id || quizId))
   );
@@ -113,6 +127,7 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
     name: "",
     type: "standard",
     accent: "",
+    buzzerMode: "none",
   }));
   const [editingCategoryIndex, setEditingCategoryIndex] = useState(recoveredDraft?.editingCategoryIndex ?? null);
   const [selectedCategoryIndex, setSelectedCategoryIndex] = useState(recoveredDraft?.selectedCategoryIndex || 0);
@@ -284,8 +299,11 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
   const draftQuiz = useMemo(() => ({
     ...makeSerializableQuiz({ id: quizId, name: quizName.trim(), description: quizDescription.trim(), categories }),
     image: quizImage,
-    randomizeQuestions
-  }), [categories, quizId, quizName, quizDescription, quizImage, randomizeQuestions]);
+    randomizeQuestions,
+    pointsPerQuestion: Number(pointsPerQuestion) || 10,
+    brzytwaEnabled,
+    answererMode
+  }), [categories, quizId, quizName, quizDescription, quizImage, randomizeQuestions, pointsPerQuestion, brzytwaEnabled, answererMode]);
 
   useEffect(() => {
     setDraftStatus(recoveredDraft ? "recovered" : "saving");
@@ -295,6 +313,9 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
         quizName,
         quizDescription,
         randomizeQuestions,
+        pointsPerQuestion,
+        brzytwaEnabled,
+        answererMode,
         categories,
         categoryForm,
         editingCategoryIndex,
@@ -320,6 +341,9 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
     quizId,
     quizImage,
     quizName,
+    pointsPerQuestion,
+    brzytwaEnabled,
+    answererMode,
     randomizeQuestions,
     recoveredDraft,
     selectedCategoryIndex,
@@ -333,6 +357,18 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
       id: editingCategoryIndex !== null ? categories[editingCategoryIndex]?.id : createId("category"),
       list: editingCategoryIndex !== null ? (categories[editingCategoryIndex]?.list || []) : []
     };
+    if (newCategory.points === "" || newCategory.points === null || newCategory.points === undefined) {
+      delete newCategory.points;
+    } else {
+      newCategory.points = Math.max(1, Number(newCategory.points) || 0);
+    }
+    // Buzzer dotyczy tylko typów z wyborem odpowiadającego - dla reszty
+    // (licytacja, koło, openAnswer) pole jest usuwane z kategorii.
+    if (["wheel", "auction", "openAnswer"].includes(newCategory.type)) {
+      delete newCategory.buzzerMode;
+    } else {
+      newCategory.buzzerMode = newCategory.buzzerMode || "none";
+    }
 
     if (editingCategoryIndex !== null) {
       setCategories(prev => prev.map((c, i) => i === editingCategoryIndex ? newCategory : c));
@@ -340,7 +376,7 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
     } else {
       setCategories(prev => [...prev, newCategory]);
     }
-    setCategoryForm({ name: "", type: "standard", accent: "" });
+    setCategoryForm({ name: "", type: "standard", accent: "", buzzerMode: "none" });
   };
 
   const handleSaveQuestion = () => {
@@ -357,6 +393,8 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
         no: questionNo
     };
 
+    // Buzzer jest właściwością kategorii - pytania go nie niosą.
+    delete newQuestion.buzzerMode;
     if (questionForm.context?.trim()) {
       newQuestion.context = questionForm.context.trim();
     } else {
@@ -380,21 +418,25 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
     }
     if (selectedType === "wheel") {
       newQuestion.wheelValues = questionForm.wheelSegments
-        .map(({ value, weight }) => {
-          const normalizedValue = ["bankrupt", "freeVowel"].includes(value.trim())
-            ? value.trim()
-            : Number(value);
+        .map(({ kind, value, weight }) => {
+          const segmentKind = ["bankrupt", "freeVowel"].includes(kind) ? kind : getWheelSegmentKind(value);
+          const trimmedValue = String(value ?? "").trim();
+          const normalizedValue = segmentKind === "points"
+            ? (trimmedValue === "" ? NaN : Number(trimmedValue))
+            : segmentKind;
           return { value: normalizedValue, weight: Math.max(0, Number(weight) || 0) };
         })
         .filter(({ value, weight }) => ((Number.isInteger(value) && value >= 0) || ["bankrupt", "freeVowel"].includes(value)) && weight > 0);
       newQuestion.vowelCost = Math.max(1, Number(questionForm.vowelCost) || 1);
       newQuestion.timerSeconds = Math.max(1, Number(questionForm.timerSeconds) || 30);
       newQuestion.wheelHint = questionForm.wheelHint?.trim() || "";
+      newQuestion.wheelCategory = questionForm.wheelCategory?.trim() || "";
     } else {
       delete newQuestion.wheelValues;
       delete newQuestion.vowelCost;
       delete newQuestion.wheelValuesText;
       delete newQuestion.wheelHint;
+      delete newQuestion.wheelCategory;
     }
     if (selectedType !== "openAnswer" && selectedType !== "album") {
         delete newQuestion.correctAnswerImage;
@@ -478,8 +520,10 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
       wheelSegments: getWheelSegmentForm(q.wheelValues || emptyQuestionForm.wheelSegments),
       vowelCost: q.vowelCost || 2,
       wheelHint: q.wheelHint || "",
+      wheelCategory: q.wheelCategory || "",
       inputMethod: q.inputMethod || "typing",
       hiddenQuestion: q.hiddenQuestion || "",
+      betting: q.betting === true,
       answerMode: isChoicesMode ? "choices" : "open"
     });
     setEditingQuestionIndex(index);
@@ -577,7 +621,7 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
                 <label>Opis (opcjonalnie)</label>
                 <textarea rows={5} value={quizDescription} onChange={e => setQuizDescription(e.target.value)} placeholder="O czym jest ten quiz?" style={{ resize: 'none' }} />
                 </div>
-                <div style={{ marginTop: "20px" }}>
+                <div style={{ marginTop: "20px", display: "flex", flexDirection: "column", gap: "12px" }}>
                   <label style={{ display: "flex", alignItems: "center", gap: "12px", background: "rgba(0,0,0,0.16)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: "12px", padding: "14px 16px", color: "#fff", fontWeight: 700 }}>
                     <input
                       type="checkbox"
@@ -586,6 +630,26 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
                       style={{ width: "20px", height: "20px", accentColor: "#2ecc71" }}
                     />
                     Losowa kolejność pytań w kategoriach
+                  </label>
+                  <div className="editor-view__input-group" style={{ marginBottom: 0 }}>
+                    <label>Punkty za pytanie (domyślnie dla wszystkich kategorii)</label>
+                    <input type="number" min="1" value={pointsPerQuestion} onChange={e => setPointsPerQuestion(e.target.value)} />
+                  </div>
+                  <div className="editor-view__input-group" style={{ marginBottom: 0 }}>
+                    <label>Sposób wyboru odpowiadającego</label>
+                    <select value={answererMode} onChange={e => setAnswererMode(e.target.value)} style={{ maxWidth: "320px" }}>
+                      <option value="buzzer">Buzzer — kolejka zgłoszeń</option>
+                      <option value="pick">Mistrz gry wybiera przed pytaniem (auto-punktacja)</option>
+                    </select>
+                  </div>
+                  <label style={{ display: "flex", alignItems: "center", gap: "12px", background: "rgba(0,0,0,0.16)", border: "1px solid rgba(255,255,255,0.06)", borderRadius: "12px", padding: "14px 16px", color: "#fff", fontWeight: 700 }}>
+                    <input
+                      type="checkbox"
+                      checked={brzytwaEnabled}
+                      onChange={e => setBrzytwaEnabled(e.target.checked)}
+                      style={{ width: "20px", height: "20px", accentColor: "#a855f7" }}
+                    />
+                    Brzytwa — ratownik usuwający złą odpowiedź (1. za darmo, kolejne −połowa pkt)
                   </label>
                 </div>
             </div>
@@ -668,9 +732,48 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
               <button className="editor-view__btn" style={{ padding: "0 40px" }} onClick={handleSaveCategory}>{editingCategoryIndex !== null ? 'ZAPISZ' : 'DODAJ'}</button>
             </div>
 
+            {categoryForm.type === "illustrated" && (
+            <label style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "32px", cursor: "pointer", color: "rgba(255,255,255,0.75)", fontWeight: 700, fontSize: "14px" }}>
+              <input
+                type="checkbox"
+                checked={Boolean(categoryForm.revealImage)}
+                onChange={e => setCategoryForm({ ...categoryForm, revealImage: e.target.checked })}
+                style={{ width: "18px", height: "18px", cursor: "pointer", accentColor: "#eab308" }}
+              />
+              Odsłanianie obrazka (obrazek w pytaniach odsłania się stopniowo przez ~12 s)
+            </label>
+            )}
+
+            <div style={{ display: "flex", gap: "24px", flexWrap: "wrap", marginBottom: "32px" }}>
+              <div className="editor-view__input-group" style={{ maxWidth: "220px" }}>
+                <label>Punkty za pytanie w tej kategorii (puste = domyślne z quizu)</label>
+                <input
+                  type="number"
+                  min="1"
+                  value={categoryForm.points ?? ""}
+                  onChange={e => setCategoryForm({ ...categoryForm, points: e.target.value === "" ? "" : Math.max(1, Number(e.target.value) || "") })}
+                  placeholder="np. 20"
+                />
+              </div>
+              {!['wheel', 'auction', 'openAnswer'].includes(categoryForm.type || 'standard') && (
+                <div className="editor-view__input-group" style={{ maxWidth: "320px" }}>
+                  <label>Zgłaszanie się (buzzer) — dla całej kategorii</label>
+                  <select
+                    value={categoryForm.buzzerMode || "none"}
+                    onChange={e => setCategoryForm({ ...categoryForm, buzzerMode: e.target.value })}
+                    style={{ width: "100%" }}
+                  >
+                    <option value="none">Brak — odpowiada wyznaczona osoba</option>
+                    <option value="first">Kto pierwszy, ten lepszy (wygrywa buzzer)</option>
+                    <option value="allowed">Dozwolony buzzer (bez dodatkowych zasad)</option>
+                  </select>
+                </div>
+              )}
+            </div>
+
             <div className="players-view__list">
                 {categories.map((cat, i) => (
-                    <div key={i} className="players-view__item" onClick={() => setSelectedCategoryIndex(i)} style={{ border: selectedCategoryIndex === i ? '2px solid #2ecc71' : '1px solid rgba(255,255,255,0.05)', background: selectedCategoryIndex === i ? 'rgba(46, 204, 113, 0.05)' : 'rgba(0,0,0,0.15)' }}>
+                    <div key={i} className="players-view__item" role="button" tabIndex={0} onClick={() => setSelectedCategoryIndex(i)} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedCategoryIndex(i); } }} style={{ border: selectedCategoryIndex === i ? '2px solid #2ecc71' : '1px solid rgba(255,255,255,0.05)', background: selectedCategoryIndex === i ? 'rgba(46, 204, 113, 0.05)' : 'rgba(0,0,0,0.15)' }}>
                         <div className="players-view__item-info">
                             <div className="players-view__item-avatar" style={{ background: stringToHslColor(cat.name) }}>{cat.name.charAt(0)}</div>
                             <div>
@@ -752,7 +855,7 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
                     <label style={{ fontSize: "13px", fontWeight: "600", color: "#94a3b8", display: "block", marginBottom: "12px" }}>Kategorie</label>
                     <div className="players-view__list">
                         {categories.map((cat, i) => (
-                            <div key={i} className={`players-view__item ${selectedCategoryIndex === i ? 'players-view__item--active' : ''}`} onClick={() => { setSelectedCategoryIndex(i); setEditingQuestionIndex(null); setQuestionForm(emptyQuestionForm); }} style={{ border: selectedCategoryIndex === i ? '2px solid #2ecc71' : '1px solid rgba(255,255,255,0.05)', padding: "14px", cursor: "pointer" }}>
+                            <div key={i} className={`players-view__item ${selectedCategoryIndex === i ? 'players-view__item--active' : ''}`} role="button" tabIndex={0} onClick={() => { setSelectedCategoryIndex(i); setEditingQuestionIndex(null); setQuestionForm(emptyQuestionForm); }} onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedCategoryIndex(i); setEditingQuestionIndex(null); setQuestionForm(emptyQuestionForm); } }} style={{ border: selectedCategoryIndex === i ? '2px solid #2ecc71' : '1px solid rgba(255,255,255,0.05)', padding: "14px", cursor: "pointer" }}>
                                 <div className="players-view__item-name" style={{ fontSize: "14px" }}>{cat.name}</div>
                             </div>
                         ))}
@@ -820,48 +923,87 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
                                         <strong>Segmenty koła</strong>
                                         <span>Waga jest względną szansą losowania.</span>
                                       </div>
-                                      {questionForm.wheelSegments.map((segment, index) => (
-                                        <div className="editor-view__wheel-segment" key={`${index}-${segment.value}`}>
-                                          <input
-                                            aria-label={`Wartość segmentu ${index + 1}`}
-                                            value={segment.value}
-                                            onChange={e => setQuestionForm({
-                                              ...questionForm,
-                                              wheelSegments: questionForm.wheelSegments.map((item, itemIndex) => itemIndex === index ? { ...item, value: e.target.value } : item)
-                                            })}
-                                            placeholder="np. 5, bankrupt"
-                                          />
-                                          <label>
-                                            <span>Waga</span>
-                                            <input
-                                              type="number"
-                                              min="1"
-                                              aria-label={`Waga segmentu ${index + 1}`}
-                                              value={segment.weight}
-                                              onChange={e => setQuestionForm({
-                                                ...questionForm,
-                                                wheelSegments: questionForm.wheelSegments.map((item, itemIndex) => itemIndex === index ? { ...item, weight: e.target.value } : item)
+                                      {questionForm.wheelSegments.map((segment, index) => {
+                                        const kind = ["bankrupt", "freeVowel"].includes(segment.kind) ? segment.kind : getWheelSegmentKind(segment.value);
+                                        const updateSegment = (patch) => setQuestionForm({
+                                          ...questionForm,
+                                          wheelSegments: questionForm.wheelSegments.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item)
+                                        });
+                                        return (
+                                          <div className="editor-view__wheel-segment" key={`${index}-${kind}-${segment.value}`}>
+                                            <select
+                                              aria-label={`Typ segmentu ${index + 1}`}
+                                              value={kind}
+                                              onChange={e => updateSegment({
+                                                kind: e.target.value,
+                                                value: e.target.value === "points"
+                                                  ? (["bankrupt", "freeVowel"].includes(getWheelSegmentKind(segment.value)) ? "1" : segment.value)
+                                                  : e.target.value
                                               })}
-                                            />
-                                          </label>
-                                          <button
-                                            type="button"
-                                            className="editor-view__wheel-segment-remove"
-                                            onClick={() => setQuestionForm({ ...questionForm, wheelSegments: questionForm.wheelSegments.filter((_, itemIndex) => itemIndex !== index) })}
-                                            disabled={questionForm.wheelSegments.length <= 1}
-                                            aria-label={`Usuń segment ${index + 1}`}
-                                          >
-                                            <DeleteIcon fontSize="small" />
-                                          </button>
-                                        </div>
-                                      ))}
-                                      <button
-                                        type="button"
-                                        className="editor-view__btn editor-view__btn--outline editor-view__wheel-segment-add"
-                                        onClick={() => setQuestionForm({ ...questionForm, wheelSegments: [...questionForm.wheelSegments, { value: "1", weight: 10 }] })}
-                                      >
-                                        <AddIcon fontSize="small" /> DODAJ SEGMENT
-                                      </button>
+                                            >
+                                              <option value="points">Punkty</option>
+                                              <option value="bankrupt">Bankrut</option>
+                                              <option value="freeVowel">Darmowa samogłoska</option>
+                                            </select>
+                                            {kind === "points" ? (
+                                              <input
+                                                type="number"
+                                                min="0"
+                                                aria-label={`Wartość segmentu ${index + 1}`}
+                                                value={segment.value}
+                                                onChange={e => updateSegment({ value: e.target.value })}
+                                                placeholder="np. 100"
+                                              />
+                                            ) : (
+                                              <div className={`editor-view__wheel-segment-special editor-view__wheel-segment-special--${kind}`}>
+                                                {kind === "bankrupt" ? "BANKRUT" : "DARMOWA SAMOGŁOSKA"}
+                                              </div>
+                                            )}
+                                            <label>
+                                              <span>Waga</span>
+                                              <input
+                                                type="number"
+                                                min="1"
+                                                aria-label={`Waga segmentu ${index + 1}`}
+                                                value={segment.weight}
+                                                onChange={e => updateSegment({ weight: e.target.value })}
+                                              />
+                                            </label>
+                                            <button
+                                              type="button"
+                                              className="editor-view__wheel-segment-remove"
+                                              onClick={() => setQuestionForm({ ...questionForm, wheelSegments: questionForm.wheelSegments.filter((_, itemIndex) => itemIndex !== index) })}
+                                              disabled={questionForm.wheelSegments.length <= 1}
+                                              aria-label={`Usuń segment ${index + 1}`}
+                                            >
+                                              <DeleteIcon fontSize="small" />
+                                            </button>
+                                          </div>
+                                        );
+                                      })}
+                                      <div className="editor-view__wheel-segment-add-row">
+                                        <button
+                                          type="button"
+                                          className="editor-view__btn editor-view__btn--outline editor-view__wheel-segment-add"
+                                          onClick={() => setQuestionForm({ ...questionForm, wheelSegments: [...questionForm.wheelSegments, { kind: "points", value: "1", weight: 10 }] })}
+                                        >
+                                          <AddIcon fontSize="small" /> DODAJ SEGMENT
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="editor-view__btn editor-view__btn--outline editor-view__wheel-segment-add"
+                                          onClick={() => setQuestionForm({ ...questionForm, wheelSegments: [...questionForm.wheelSegments, { kind: "bankrupt", value: "bankrupt", weight: 10 }] })}
+                                        >
+                                          <AddIcon fontSize="small" /> BANKRUT
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="editor-view__btn editor-view__btn--outline editor-view__wheel-segment-add"
+                                          onClick={() => setQuestionForm({ ...questionForm, wheelSegments: [...questionForm.wheelSegments, { kind: "freeVowel", value: "freeVowel", weight: 10 }] })}
+                                        >
+                                          <AddIcon fontSize="small" /> SAMOGŁOSKA
+                                        </button>
+                                      </div>
                                     </div>
                                     <label>
                                       Koszt samogłoski
@@ -873,11 +1015,19 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
                                       />
                                     </label>
                                     <label className="editor-view__wheel-hint">
-                                      Kategoria / podpowiedź
+                                      Kategoria (widoczna na górze koła)
+                                      <input
+                                        value={questionForm.wheelCategory || ""}
+                                        onChange={e => setQuestionForm({ ...questionForm, wheelCategory: e.target.value })}
+                                        placeholder="np. Film, geografia, sport..."
+                                      />
+                                    </label>
+                                    <label className="editor-view__wheel-hint">
+                                      Podpowiedź (ukryta dla graczy)
                                       <input
                                         value={questionForm.wheelHint || ""}
                                         onChange={e => setQuestionForm({ ...questionForm, wheelHint: e.target.value })}
-                                        placeholder="np. Film, geografia, powiedzenie..."
+                                        placeholder="np. Film z 1994, stolica Francji..."
                                       />
                                     </label>
                                   </div>
@@ -987,6 +1137,18 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
                                         onChange={e => setQuestionForm({...questionForm, timerSeconds: Math.max(1, Number(e.target.value) || 30)})}
                                     />
                                 </div>
+                            )}
+
+                            {!["wheel", "auction", "openAnswer"].includes(selectedType) && (
+                                <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", color: "rgba(255,255,255,0.75)", fontWeight: 700, fontSize: "14px" }}>
+                                    <input
+                                        type="checkbox"
+                                        checked={Boolean(questionForm.betting)}
+                                        onChange={e => setQuestionForm({ ...questionForm, betting: e.target.checked })}
+                                        style={{ width: "18px", height: "18px", cursor: "pointer", accentColor: "#eab308" }}
+                                    />
+                                    Obstawianie przed pytaniem (gracze typują, kto odpowie i czy dobrze — po 1 pkt)
+                                </label>
                             )}
 
                             {(selectedType === "illustrated" || selectedType === "forehead") && (
