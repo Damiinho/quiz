@@ -9,6 +9,8 @@ import HistoryIcon from "@mui/icons-material/History";
 import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
 import CasinoIcon from "@mui/icons-material/Casino";
 import { getCategoryTypeIcons } from "../utils/categoryIcons";
+import GameRulesModal from "./GameRulesModal";
+import { getQuizScoring } from "../utils/quizScoring";
 
 const getCategoryCardBackground = (index, accent) => {
   if (accent) return `color-mix(in srgb, ${accent} 45%, transparent)`;
@@ -175,6 +177,7 @@ const Game = () => {
   const [isRankingOpen, setIsRankingOpen] = useState(false);
   const [mobilePanel, setMobilePanel] = useState(null);
   const [categoryShuffleVersion, setCategoryShuffleVersion] = useState(0);
+  const [showRules, setShowRules] = useState(false);
   const {
     gameSettings,
     quizLog,
@@ -509,11 +512,19 @@ const Game = () => {
             >
               KATEGORIE
             </h1>
-            {chooser && (
-              <div style={{ marginTop: "10px", color: "rgba(255,255,255,0.65)", fontWeight: 800, fontSize: "0.95rem", textTransform: "uppercase", letterSpacing: "1px" }}>
-                Wyznacza: <span style={{ color: "#eab308" }}>{chooser}</span>
-              </div>
-            )}
+            <div style={{ marginTop: "14px", display: "flex", alignItems: "center", justifyContent: "center", gap: "14px", flexWrap: "wrap" }}>
+              {chooser && (
+                <div style={{ color: "rgba(255,255,255,0.65)", fontWeight: 800, fontSize: "0.95rem", textTransform: "uppercase", letterSpacing: "1px" }}>
+                  Wyznacza: <span style={{ color: "#eab308" }}>{chooser}</span>
+                </div>
+              )}
+              <button
+                onClick={() => setShowRules(true)}
+                style={{ background: "rgba(74,222,128,0.12)", border: "1px solid rgba(74,222,128,0.4)", color: "#4ade80", borderRadius: "10px", padding: "8px 18px", fontWeight: 800, fontSize: "0.72rem", letterSpacing: "1.5px", cursor: "pointer" }}
+              >
+                ZASADY
+              </button>
+            </div>
           </div>
           
           <div 
@@ -665,7 +676,12 @@ const Game = () => {
               RANKING GRACZY
             </button>
           </div>
-        </div>
+              <GameRulesModal
+        open={showRules}
+        onClose={() => setShowRules(false)}
+        scoring={getQuizScoring(gameSettings.quiz)}
+      />
+    </div>
       )}
     </div>
   );

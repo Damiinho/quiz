@@ -273,6 +273,7 @@ export const AppProvider = ({ children }) => {
         brzytwaRemoved: brzytwaRemoved,
         brzytwaUsed: brzytwaUsed,
         foreheadQuestions: foreheadQuestions,
+        scoring: gameSettings.quiz?.scoring || null,
         brzytwaEnabled: gameSettings.quiz?.brzytwaEnabled !== false,
         answerRevealed: showAnswer,
         chooser: chooser,

@@ -9,6 +9,7 @@ import SendIcon from "@mui/icons-material/Send";
 import DeleteIcon from "@mui/icons-material/Delete";
 import { listenForEvents, listenForGameState, hitBuzzer, joinGame, submitBid, hitWiemLepiej, submitAnswer, sendWheelControl, submitBettingBet, sendBrzytwa, sendPickCategory, sendPickAnswerer, sendDuelPick, concedeWiemLepiej, sendPing, sendAnswerPick } from "../utils/cloudSync";
 import GameRulesModal from "./GameRulesModal";
+import { getQuizScoring } from "../utils/quizScoring";
 import { getCategoryTypeIcons } from "../utils/categoryIcons";
 import { isAnswerWindowOpen } from "../utils/answerWindow";
 import { isWheelVowel, revealWheelPhrase } from "../utils/wheelGame";
@@ -1391,7 +1392,7 @@ const PlayerView = () => {
           </Box>
         </Box>
       )}
-      <GameRulesModal open={showRules} onClose={() => setShowRules(false)} />
+      <GameRulesModal open={showRules} onClose={() => setShowRules(false)} scoring={getQuizScoring({ scoring: gameState?.scoring })} />
     </Box>
   );
 };
