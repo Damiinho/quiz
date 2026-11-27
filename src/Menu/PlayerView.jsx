@@ -168,7 +168,6 @@ const PlayerView = () => {
   const hadRosterEntryRef = useRef(false);
   const [wasRemovedFromGame, setWasRemovedFromGame] = useState(false);
   const [wasKicked, setWasKicked] = useState(false);
-  const buzzerAudioRef = useRef(null);
   const lastBuzzCountRef = useRef(0);
 
   const getStoredPlayerId = (gameCode, name) => {
@@ -259,7 +258,9 @@ const PlayerView = () => {
     }
   }, [answerWindowOpen]);
 
-  // Dźwięk i wibracja na telefonie gracza przy każdym nowym buzzerze
+  const buzz = (pattern) => { try { navigator.vibrate?.(pattern); } catch { /* brak haptyki */ } };
+
+  // Wibracja na telefonie gracza przy każdym nowym buzzerze
   // w kolejce (synchronizowanej z hosta). Gdy kolejka się resetuje
   // (nowe pytanie), licznik startuje od nowa.
   useEffect(() => {
@@ -267,11 +268,29 @@ const PlayerView = () => {
     const count = queue.length;
     if (count < lastBuzzCountRef.current) lastBuzzCountRef.current = 0;
     if (count > lastBuzzCountRef.current && gameState?.isQuestionActive) {
-      try { buzzerAudioRef.current?.play().catch(() => {}); } catch { /* brak audio */ }
-      try { navigator.vibrate?.(80); } catch { /* brak haptyki */ }
+      buzz([180, 60, 180]);
     }
     lastBuzzCountRef.current = count;
   }, [gameState?.buzzerQueue, gameState?.isQuestionActive]);
+
+  // Haptyka przy zmianach stanu gry: nowe pytanie, koniec pytania,
+  // wyzerowanie się czasu.
+  const prevQuestionActiveRef = useRef(false);
+  const prevSecondsRef = useRef(null);
+  useEffect(() => {
+    const active = Boolean(gameState?.isQuestionActive);
+    if (active && !prevQuestionActiveRef.current) buzz([90]);
+    if (!active && prevQuestionActiveRef.current) buzz([140, 60, 140]);
+    prevQuestionActiveRef.current = active;
+
+    const secs = gameState?.questionData?.remainingSeconds;
+    if (Number.isFinite(secs)) {
+      if (prevSecondsRef.current !== null && secs === 0 && prevSecondsRef.current > 0) {
+        buzz([250, 80, 250]);
+      }
+      prevSecondsRef.current = secs;
+    }
+  }, [gameState?.isQuestionActive, gameState?.questionData?.remainingSeconds]);
 
   useEffect(() => {
     let eventSource = null;
@@ -402,7 +421,7 @@ const PlayerView = () => {
 
   const handleBuzzer = () => {
     if (isApproved && joined && code && playerName && !gameState?.isBiddingClosed) {
-      try { navigator.vibrate?.(100); } catch { /* brak haptyki */ }
+      buzz([220, 70, 220]);
       if (gameState?.isAuction) {
           // Przebijanie: nowa oferta musi przewyższać najwyższą złożoną.
           const nextBid = getMaxBid() + 1;
@@ -648,7 +667,6 @@ const PlayerView = () => {
 
   return (
     <Box className="player-view" sx={{ width: "100%", maxWidth: "500px", margin: "0 auto" }}>
-      <audio ref={buzzerAudioRef} src="/usable/buzzer.mp3" preload="auto" />
       <Box className="player-view__topbar" sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
         <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
           <IconButton className="player-view__back" aria-label="Opuść grę" onClick={() => setJoined(false)} sx={{ color: "#fff", background: "rgba(255,255,255,0.05)" }}>

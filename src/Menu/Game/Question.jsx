@@ -344,6 +344,7 @@ const Question = ({ category }) => {
       audioRevealRef.current.currentTime = 0;
       audioRevealRef.current.play().catch(() => {});
     } else if (type === "koniec" && audioKoniecRef.current) {
+      audioKoniecRef.current.volume = 0.35;
       audioKoniecRef.current.currentTime = 0;
       audioKoniecRef.current.play().catch(() => {});
     }
@@ -669,7 +670,7 @@ const Question = ({ category }) => {
       <audio ref={audioRef} onEnded={() => setIsAudioPlaying(false)} />
       <audio ref={audioTickRef} src="/sounds/tick.mp3" />
       <audio ref={audioRevealRef} src="/sounds/reveal.mp3" />
-      <audio ref={audioZegarRef} src="/usable/zegar.mp3" loop />
+      <audio ref={audioZegarRef} src="/usable/tykanie.mp3" loop />
       <audio ref={audioKoniecRef} src="/usable/koniec.mp3" />
       <div className="sr-only" aria-live="polite">{answerAnnouncement}</div>
 
