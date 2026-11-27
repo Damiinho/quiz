@@ -22,6 +22,38 @@ import Question from "./Game/Question";
 import { createId, createFreshCategoryIdentity, ensureCategoryIdentity } from "../utils/quizIdentity";
 import { validateQuiz } from "../utils/quizValidation";
 
+const resolveAssetPath = (value) => {
+  const v = String(value || "").trim();
+  if (!v) return "";
+  if (v.startsWith("http") || v.startsWith("data:") || v.startsWith("/")) return v;
+  return `/${v}`;
+};
+
+// Podgląd obrazka w edytorze - działa dla ścieżek lokalnych i linków URL.
+const ImageUrlPreview = ({ value }) => {
+  const src = resolveAssetPath(value);
+  const [broken, setBroken] = useState(false);
+  useEffect(() => { setBroken(false); }, [src]);
+  if (!src) return null;
+  return (
+    <div style={{ marginTop: 8 }}>
+      {broken ? (
+        <Typography sx={{ fontSize: "0.8rem", color: "#f87171", fontWeight: 700 }}>
+          Obrazek niedostępny pod tym adresem.
+        </Typography>
+      ) : (
+        <img
+          src={src}
+          alt="Podgląd obrazka"
+          onError={() => setBroken(true)}
+          style={{ maxWidth: "100%", maxHeight: "160px", borderRadius: "10px", border: "1px solid rgba(255,255,255,0.2)", objectFit: "contain", background: "#000" }}
+        />
+      )}
+    </div>
+  );
+};
+ImageUrlPreview.propTypes = { value: PropTypes.string };
+
 const categoryTypes = [
   { value: "standard", label: "Standard" },
   { value: "illustrated", label: "Obrazek" },
@@ -1122,6 +1154,7 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
                                     <div className="editor-view__input-group">
                                         <label>Poprawna odpowiedź (obrazkowa - opcjonalnie)</label>
                                         <input value={questionForm.correctAnswerImage} onChange={e => setQuestionForm({...questionForm, correctAnswerImage: e.target.value})} placeholder="images/... lub https://..." />
+                                        <ImageUrlPreview value={questionForm.correctAnswerImage} />
                                     </div>
                                 </>
                             )}
@@ -1155,6 +1188,7 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
                                 <div className="editor-view__input-group">
                                     <label>Ścieżka do obrazka lub link z internetu (np. images/pytanie1.jpg lub https://...)</label>
                                     <input value={questionForm.image} onChange={e => setQuestionForm({...questionForm, image: e.target.value})} placeholder="images/... lub https://..." />
+                                    <ImageUrlPreview value={questionForm.image} />
                                 </div>
                             )}
 
@@ -1167,6 +1201,7 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
                                   <div className="editor-view__input-group">
                                       <label>Zdjęcie odpowiedzi / rozwiązanie (np. images/find/1a.jpg lub link)</label>
                                       <input value={questionForm.correctAnswerImage} onChange={e => setQuestionForm({...questionForm, correctAnswerImage: e.target.value})} placeholder="images/find/1a.jpg lub https://..." />
+                                      <ImageUrlPreview value={questionForm.correctAnswerImage} />
                                   </div>
                                 </>
                             )}

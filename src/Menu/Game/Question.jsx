@@ -537,8 +537,10 @@ const Question = ({ category }) => {
   };
 
   const isTimeUp = shouldShowTimer && timer === 0;
-  // openAnswer: po upływie czasu host ocenia odpowiedzi klikając +/-1.
-  const openAnswerScoringActive = category?.type === "openAnswer" && isTimeUp;
+  // openAnswer: po upływie czasu LUB po pokazaniu odpowiedzi host
+  // ocenia odpowiedzi klikając +/-1 (inaczej bez timera nie dało
+  // się w ogóle punktować).
+  const openAnswerScoringActive = category?.type === "openAnswer" && (isTimeUp || showAnswer);
   const quickTimerProgress = quickTimerSeconds === null
     ? 0
     : Math.min(1, Math.max(0, (10 - Math.max(0, quickTimerSeconds)) / 10));

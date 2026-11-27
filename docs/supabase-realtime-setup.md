@@ -39,3 +39,29 @@ back. The game state and events are not saved in Supabase.
   them. This is similar to the existing ntfy topics, which are also public.
 - Supabase's free Realtime quota is subject to the current plan limits. Monitor
   usage in the Supabase dashboard.
+
+## Udostępnianie quizów (shared_quizzes)
+
+Quizy udostępniane w chmurze używają tabeli `shared_quizzes`. Utwórz ją raz w
+**SQL Editor** projektu Supabase:
+
+```sql
+create table if not exists public.shared_quizzes (
+  id   text primary key,
+  data jsonb not null
+);
+
+alter table public.shared_quizzes enable row level security;
+
+create policy "anon insert shared quizzes"
+  on public.shared_quizzes for insert to anon with check (true);
+
+create policy "anon select shared quizzes"
+  on public.shared_quizzes for select to anon using (true);
+```
+
+- `id` to 8-znakowy kod udostępniania (bez O/0/I/1), `data` to pełny obiekt quizu.
+- Polityki pozwalają każdemu z anon key zapisać i odczytać quiz po kodzie — tak
+  samo jak publiczne kanały Realtime, więc kod traktuj jak prywatne zaproszenie.
+- Bez tej tabeli przyciski „UDOSTĘPNIJ W CHMURZE” / „POBIERZ” zwrócą błąd
+  Supabase; reszta gry działa bez zmian.

@@ -266,6 +266,8 @@ export const AppProvider = ({ children }) => {
         answerer: answerer,
         answererChoice: answererChoice,
         challengerChoice: challengerChoice,
+        // Kolejka buzerów dla graczy: dźwięk i ranking "kto pierwszy".
+        buzzerQueue: (buzzerQueue || []).map((b) => ({ player: b.player })),
         blockedAnswerer: blockedAnswerer,
         brzytwaRemoved: brzytwaRemoved,
         brzytwaUsed: brzytwaUsed,
@@ -903,6 +905,9 @@ export const AppProvider = ({ children }) => {
       buzzers: [...questionBuzzersRef.current],
       firstBuzzer: questionBuzzersRef.current[0] || null,
       correctBuzzes: [...correctBuzzesRef.current],
+      // openAnswer: oceny hosta (+/-1, +/-5) - buildPlayerStats
+      // liczy je jak POINTS_CHANGE, ale cofnięcie zostaje jednym krokiem.
+      scores: openAnswerResult?.scores || undefined,
       description: `Zużyto: ${selectedQuestion.question || 'Pytanie ' + selectedQuestion.no}${scoreSummary}`
     }, { before, after });
     questionOpenedAtRef.current = null;

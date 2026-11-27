@@ -9,8 +9,11 @@ import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
 import CloseIcon from "@mui/icons-material/Close";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import CloudUploadIcon from "@mui/icons-material/CloudUpload";
+import CloudDownloadIcon from "@mui/icons-material/CloudDownload";
 import { downloadJson, readQuizFile } from "../utils/quizStorage";
 import { validateQuiz } from "../utils/quizValidation";
+import { shareQuizToCloud, fetchSharedQuiz, isSupabaseConfigured } from "../utils/cloudSync";
 
 const ReadySet = () => {
   const navigate = useNavigate();
@@ -36,11 +39,17 @@ const ReadySet = () => {
   const [editingQuestionIndex, setEditingQuestionIndex] = useState(null);
   
   const fileInputRef = useRef(null);
+  const [cloudShareCode, setCloudShareCode] = useState(null);
+  const [cloudCodeInput, setCloudCodeInput] = useState("");
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudMessage, setCloudMessage] = useState("");
 
   const hasSavedGame = gameSettings?.quiz?.name && gameSettings?.players?.length > 0;
 
   const handleQuizSelect = (quiz) => {
     setSelectedQuizDetail(quiz);
+    setCloudShareCode(null);
+    setCloudMessage("");
   };
 
   const handleStartGame = (quiz) => {
@@ -77,6 +86,39 @@ const ReadySet = () => {
     if (targetQuiz) {
       downloadJson(targetQuiz, `${targetQuiz.name}.json`);
     }
+  };
+
+  const handleShareQuiz = async () => {
+    const targetQuiz = selectedQuizDetail;
+    if (!targetQuiz || cloudBusy) return;
+    setCloudBusy(true);
+    setCloudShareCode(null);
+    setCloudMessage("");
+    const result = await shareQuizToCloud(targetQuiz);
+    setCloudBusy(false);
+    if (result.ok) setCloudShareCode(result.code);
+    else setCloudMessage(result.error || "Błąd udostępniania quizu.");
+  };
+
+  const handleFetchCloudQuiz = async () => {
+    const code = cloudCodeInput.trim();
+    if (!code || cloudBusy) return;
+    setCloudBusy(true);
+    setCloudMessage("");
+    const result = await fetchSharedQuiz(code);
+    setCloudBusy(false);
+    if (!result.ok) {
+      setCloudMessage(result.error || "Błąd pobierania quizu.");
+      return;
+    }
+    const issues = validateQuiz(result.quiz);
+    if (issues.length > 0) {
+      setCloudMessage(`Pobrany quiz ma błędy: ${issues[0]}`);
+      return;
+    }
+    addCustomQuiz(result.quiz);
+    setCloudCodeInput("");
+    setCloudMessage(`Quiz "${result.quiz.name}" dodany do biblioteki.`);
   };
 
   const handleSaveQuestionEdit = (updatedQuestion) => {
@@ -338,6 +380,19 @@ const ReadySet = () => {
                 <button onClick={() => fileInputRef.current.click()} style={{ background: "#1e293b", border: "1px solid rgba(255,255,255,0.05)", borderRadius: "10px", padding: "12px 16px", color: "#fff", display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "0.6875rem", fontWeight: "700" }}>
                     <FileUploadIcon fontSize="small" /> WCZYTAJ ZESTAW
                 </button>
+                {isSupabaseConfigured() && (
+                  <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
+                    <input
+                      value={cloudCodeInput}
+                      onChange={(e) => setCloudCodeInput(e.target.value.toUpperCase())}
+                      placeholder="KOD Z CHMURY"
+                      style={{ background: "#1e293b", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "10px", padding: "12px 10px", color: "#fff", width: "110px", fontSize: "0.75rem", fontWeight: 800, letterSpacing: "1px", textTransform: "uppercase" }}
+                    />
+                    <button onClick={handleFetchCloudQuiz} disabled={cloudBusy} style={{ background: "#1e293b", border: "1px solid rgba(56,189,248,0.35)", borderRadius: "10px", padding: "12px 14px", color: "#7dd3fc", display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", fontSize: "0.6875rem", fontWeight: "700", opacity: cloudBusy ? 0.6 : 1 }}>
+                      <CloudDownloadIcon fontSize="small" /> {cloudBusy ? "..." : "POBIERZ"}
+                    </button>
+                  </div>
+                )}
             </>
           )}
           <button onClick={handleCreateQuiz} style={{ background: "#2ecc71", border: "none", borderRadius: "10px", padding: "12px 20px", color: "#000", fontWeight: "800", display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "0.6875rem" }}>
@@ -348,6 +403,11 @@ const ReadySet = () => {
 
       <div style={{ fontSize: "0.75rem", color: "rgba(255,255,255,0.3)", marginBottom: "24px", fontWeight: "600" }}>
         Kliknij w kartę, aby podejrzeć szczegóły, edytować lub rozpocząć grę.
+        {cloudMessage && (
+          <div style={{ marginTop: "8px", color: cloudMessage.includes("dodany") ? "#4ade80" : "#f87171", fontWeight: 800 }}>
+            {cloudMessage}
+          </div>
+        )}
       </div>
 
       <div className="quiz-grid">
@@ -420,6 +480,16 @@ const ReadySet = () => {
                 >
                     <FileUploadIcon fontSize="small" sx={{ transform: 'rotate(180deg)' }} /> POBIERZ JSON
                 </button>
+                {isSupabaseConfigured() && (
+                <button 
+                    onClick={handleShareQuiz}
+                    disabled={cloudBusy}
+                    className="editor-view__btn editor-view__btn--outline"
+                    style={{ opacity: cloudBusy ? 0.6 : 1 }}
+                >
+                    <CloudUploadIcon fontSize="small" /> {cloudBusy ? "UDOSTĘPNIANIE..." : "UDOSTĘPNIJ W CHMURZE"}
+                </button>
+                )}
                 {customQuizzes.some(q => q.id === selectedQuizDetail?.id || (!selectedQuizDetail?.id && q.name === selectedQuizDetail?.name)) && (
                     <button 
                         onClick={() => handleDeleteQuiz(selectedQuizDetail)}
@@ -430,6 +500,23 @@ const ReadySet = () => {
                     </button>
                 )}
             </div>
+            {(cloudShareCode || cloudMessage) && (
+              <Box sx={{ mt: 2, p: 2, borderRadius: "12px", background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.12)", textAlign: "left" }}>
+                {cloudShareCode && (
+                  <Typography sx={{ fontWeight: 900, color: "#7dd3fc", fontSize: "1.1rem", letterSpacing: "2px" }}>
+                    KOD: {cloudShareCode}
+                    <Box component="span" sx={{ display: "block", fontSize: "0.75rem", fontWeight: 700, color: "rgba(255,255,255,0.55)", letterSpacing: 0, mt: 0.5 }}>
+                      Wpisz ten kod na innych urządzeniach w bibliotece (pole „KOD Z CHMURY”), żeby pobrać quiz.
+                    </Box>
+                  </Typography>
+                )}
+                {cloudMessage && (
+                  <Typography sx={{ fontWeight: 800, color: cloudShareCode ? "#4ade80" : "#f87171", fontSize: "0.85rem", mt: cloudShareCode ? 1 : 0 }}>
+                    {cloudMessage}
+                  </Typography>
+                )}
+              </Box>
+            )}
         </Paper>
       </Modal>
 

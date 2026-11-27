@@ -395,3 +395,49 @@ export const listenForEvents = (gameCode, onEvent, onConnectionChange = () => {}
 export const clearBuzzers = async () => {
   // Events are transient; no queue is persisted by either backend.
 };
+
+// --- Udostępnianie quizów w chmurze ---
+// Wymaga tabeli `shared_quizzes` (id text pk, data jsonb) z politykami
+// RLS pozwalającymi anon insert/select - patrz README / instrukcja.
+const SHARED_QUIZES_TABLE = "shared_quizzes";
+const SHARE_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+const generateShareCode = () => {
+  const bytes = new Uint8Array(8);
+  if (globalThis.crypto?.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    bytes.forEach((_, i) => { bytes[i] = Math.floor(Math.random() * 256); });
+  }
+  return [...bytes].map((v) => SHARE_CODE_ALPHABET[v % SHARE_CODE_ALPHABET.length]).join("");
+};
+
+export const shareQuizToCloud = async (quiz) => {
+  if (!supabase) return { ok: false, error: "Supabase nie jest skonfigurowany." };
+  const code = generateShareCode();
+  const { error } = await supabase
+    .from(SHARED_QUIZES_TABLE)
+    .insert({ id: code, data: quiz });
+  if (error) {
+    console.error("Quiz share error:", error);
+    return { ok: false, error: error.message };
+  }
+  return { ok: true, code };
+};
+
+export const fetchSharedQuiz = async (code) => {
+  if (!supabase) return { ok: false, error: "Supabase nie jest skonfigurowany." };
+  const normalized = String(code || "").trim().toUpperCase();
+  if (!normalized) return { ok: false, error: "Podaj kod quizu." };
+  const { data, error } = await supabase
+    .from(SHARED_QUIZES_TABLE)
+    .select("data")
+    .eq("id", normalized)
+    .maybeSingle();
+  if (error) {
+    console.error("Quiz fetch error:", error);
+    return { ok: false, error: error.message };
+  }
+  if (!data?.data) return { ok: false, error: "Nie znaleziono quizu o tym kodzie." };
+  return { ok: true, quiz: data.data };
+};

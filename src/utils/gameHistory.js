@@ -147,8 +147,36 @@ export const buildPlayerStats = (quizLog = [], undoPointer = quizLog.length - 1,
     return statsByName.get(name);
   };
 
+  const applyPointsDelta = (playerName, delta, categoryName) => {
+    if (!playerName || delta === 0) return;
+    const playerStats = ensureStats(playerName);
+    if (delta > 0) {
+      playerStats.positiveChanges += 1;
+      playerStats.pointsGained += delta;
+      playerStats.currentStreak += 1;
+      playerStats.longestStreak = Math.max(playerStats.longestStreak, playerStats.currentStreak);
+      playerStats.currentLossStreak = 0;
+      if (riskCategoryNames.has(categoryName)) playerStats.riskWins += 1;
+      if (categoryName) {
+        playerStats.pointsByCategory[categoryName] = (playerStats.pointsByCategory[categoryName] || 0) + delta;
+      }
+    } else {
+      playerStats.negativeChanges += 1;
+      playerStats.currentStreak = 0;
+      playerStats.currentLossStreak += 1;
+      playerStats.longestLossStreak = Math.max(playerStats.longestLossStreak, playerStats.currentLossStreak);
+    }
+  };
+
   activeLog.forEach((entry) => {
     if (entry.type === "QUESTION_DONE") {
+      // openAnswer: host oceniały +/-1/+/-5, a punkty zapisały się
+      // w scores wpisu zamiast osobnych POINTS_CHANGE.
+      if (entry.scores && typeof entry.scores === "object") {
+        Object.entries(entry.scores).forEach(([name, delta]) => {
+          applyPointsDelta(name, Number(delta) || 0, entry.categoryName);
+        });
+      }
       const buzzers = Array.isArray(entry.buzzers) && entry.buzzers.length > 0
         ? entry.buzzers
         : (entry.firstBuzzer ? [entry.firstBuzzer] : []);
@@ -195,26 +223,7 @@ export const buildPlayerStats = (quizLog = [], undoPointer = quizLog.length - 1,
     const playerIndex = Number(entry.playerIndex);
     const playerName = entry.after?.gameSettings?.players?.[playerIndex]?.name
       || entry.before?.gameSettings?.players?.[playerIndex]?.name;
-    const delta = Number(entry.change) || 0;
-    if (!playerName || delta === 0) return;
-
-    const playerStats = ensureStats(playerName);
-    if (delta > 0) {
-      playerStats.positiveChanges += 1;
-      playerStats.pointsGained += delta;
-      playerStats.currentStreak += 1;
-      playerStats.longestStreak = Math.max(playerStats.longestStreak, playerStats.currentStreak);
-      playerStats.currentLossStreak = 0;
-      if (riskCategoryNames.has(entry.categoryName)) playerStats.riskWins += 1;
-      if (entry.categoryName) {
-        playerStats.pointsByCategory[entry.categoryName] = (playerStats.pointsByCategory[entry.categoryName] || 0) + delta;
-      }
-    } else {
-      playerStats.negativeChanges += 1;
-      playerStats.currentStreak = 0;
-      playerStats.currentLossStreak += 1;
-      playerStats.longestLossStreak = Math.max(playerStats.longestLossStreak, playerStats.currentLossStreak);
-    }
+    applyPointsDelta(playerName, Number(entry.change) || 0, entry.categoryName);
   });
 
   return [...statsByName.values()];
