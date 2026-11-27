@@ -8,6 +8,7 @@ import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
 import SendIcon from "@mui/icons-material/Send";
 import DeleteIcon from "@mui/icons-material/Delete";
 import { listenForEvents, listenForGameState, hitBuzzer, joinGame, submitBid, hitWiemLepiej, submitAnswer, sendWheelControl, submitBettingBet, sendBrzytwa, sendPickCategory, sendPickAnswerer, sendDuelPick, concedeWiemLepiej, sendPing, sendAnswerPick } from "../utils/cloudSync";
+import GameRulesModal from "./GameRulesModal";
 import { getCategoryTypeIcons } from "../utils/categoryIcons";
 import { isAnswerWindowOpen } from "../utils/answerWindow";
 import { isWheelVowel, revealWheelPhrase } from "../utils/wheelGame";
@@ -167,6 +168,7 @@ const PlayerView = () => {
   const [joinRejected, setJoinRejected] = useState(false);
   const hadRosterEntryRef = useRef(false);
   const [wasRemovedFromGame, setWasRemovedFromGame] = useState(false);
+  const [showRules, setShowRules] = useState(false);
   const [wasKicked, setWasKicked] = useState(false);
   const lastBuzzCountRef = useRef(0);
 
@@ -291,6 +293,14 @@ const PlayerView = () => {
       prevSecondsRef.current = secs;
     }
   }, [gameState?.isQuestionActive, gameState?.questionData?.remainingSeconds]);
+
+  // Haptyka, gdy ktoś użył BRZYTWA (zsynchronizowane usunięcie odpowiedzi).
+  const prevBrzytwaRef = useRef(null);
+  useEffect(() => {
+    const v = gameState?.brzytwaRemoved;
+    if (v && v !== prevBrzytwaRef.current) buzz([120, 50, 120]);
+    prevBrzytwaRef.current = v ?? null;
+  }, [gameState?.brzytwaRemoved]);
 
   useEffect(() => {
     let eventSource = null;
@@ -674,6 +684,13 @@ const PlayerView = () => {
           </IconButton>
           <Typography className="player-view__title" variant="h5" fontWeight="800">Tryb Gracza</Typography>
         </Box>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+        <button
+          onClick={() => setShowRules(true)}
+          style={{ background: "rgba(74,222,128,0.12)", border: "1px solid rgba(74,222,128,0.4)", color: "#4ade80", borderRadius: "10px", padding: "8px 14px", fontWeight: 800, fontSize: "0.68rem", letterSpacing: "1px", cursor: "pointer" }}
+        >
+          ZASADY
+        </button>
         <Box
           className={`player-view__connection player-view__connection--${connectionStatus}`}
           title={connectionStatus === "connected" ? "Połączono z grą" : connectionStatus === "reconnecting" ? "Ponawianie połączenia" : "Łączenie z grą"}
@@ -681,6 +698,7 @@ const PlayerView = () => {
         >
           <span className="player-view__connection-dot" />
           <Typography component="span">{code.toUpperCase()}</Typography>
+        </Box>
         </Box>
       </Box>
 
@@ -1373,6 +1391,7 @@ const PlayerView = () => {
           </Box>
         </Box>
       )}
+      <GameRulesModal open={showRules} onClose={() => setShowRules(false)} />
     </Box>
   );
 };

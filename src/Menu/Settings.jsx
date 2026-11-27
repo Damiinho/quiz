@@ -167,21 +167,6 @@ const Settings = () => {
                 sx={{ '& .MuiSwitch-switchBase.Mui-checked': { color: '#2ecc71' }, '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': { backgroundColor: '#2ecc71' } }}
               />
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem" }}>
-              <Typography sx={{ fontWeight: 700, opacity: 0.8 }}>Bonus mistrza koła</Typography>
-              <input
-                type="number"
-                min="0"
-                step="0.5"
-                aria-label="Bonus punktowy mistrza koła fortuny"
-                value={appSettings.wheelChampionBonus ?? 5}
-                onChange={(e) => handleQuickSettingChange("wheelChampionBonus", Math.max(0, Number(e.target.value) || 0))}
-                style={{ width: "76px", background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: "10px", color: "#fff", padding: "6px 10px", fontWeight: 800, textAlign: "center" }}
-              />
-            </div>
-            <Typography variant="caption" sx={{ opacity: 0.5 }}>
-              Punkty dla zwycięzcy klasyfikacji koła fortuny na koniec gry. 0 wyłącza bonus.
-            </Typography>
           </Box>
         </SettingCard>
 

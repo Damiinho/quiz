@@ -236,7 +236,8 @@ const shareBonusPoints = (points, count) => {
   return Math.ceil(share * 2) / 2;
 };
 
-export const buildEndBonuses = (playerStats = [], players = [], wheelChampionBonus = 5) => {
+export const buildEndBonuses = (playerStats = [], players = [], bonusesCfg = {}) => {
+  const b = bonusesCfg || {};
   const bonuses = [];
   const withStats = (playerStats || []).filter((stats) => stats.longestStreak > 0 || stats.firstBuzzers > 0 || stats.pointsGained > 0 || stats.longestLossStreak > 0 || stats.riskWins > 0);
   if (withStats.length === 0) return bonuses;
@@ -245,13 +246,13 @@ export const buildEndBonuses = (playerStats = [], players = [], wheelChampionBon
     (b.longestStreak - a.longestStreak) || (b.pointsGained - a.pointsGained) || (b.positiveChanges - a.positiveChanges)
   )[0];
   if (mvp && mvp.longestStreak > 0) {
-    bonuses.push({ key: "mvp", title: "MISTRZ WIECZORU", description: `Najdłuższa passa: ${mvp.longestStreak} trafień z rzędu`, points: 3, playerNames: [mvp.name] });
+    bonuses.push({ key: "mvp", title: "MISTRZ WIECZORU", description: `Najdłuższa passa: ${mvp.longestStreak} trafień z rzędu`, points: b.mvp ?? 3, playerNames: [mvp.name] });
   }
 
   const speedsters = withStats.filter((stats) => stats.fastestResponseMs !== null);
   if (speedsters.length > 0) {
     const fastest = [...speedsters].sort((a, b) => a.fastestResponseMs - b.fastestResponseMs)[0];
-    bonuses.push({ key: "speed", title: "BŁYSKAWICA", description: `Najszybsza poprawna odpowiedź: ${Math.round(fastest.fastestResponseMs / 100) / 10}s`, points: 2, playerNames: [fastest.name] });
+    bonuses.push({ key: "speed", title: "BŁYSKAWICA", description: `Najszybsza poprawna odpowiedź: ${Math.round(fastest.fastestResponseMs / 100) / 10}s`, points: b.lightning ?? 2, playerNames: [fastest.name] });
   }
 
   const buzzerKings = withStats.filter((stats) => stats.firstBuzzers > 0);
@@ -260,7 +261,7 @@ export const buildEndBonuses = (playerStats = [], players = [], wheelChampionBon
     const bestCount = topBuzzers[0].firstBuzzers;
     const winners = topBuzzers.filter((stats) => stats.firstBuzzers === bestCount).map((stats) => stats.name);
     if (bestCount > 0) {
-      bonuses.push({ key: "buzzer", title: "REKIN", description: `${bestCount} pierwszych zgłoszeń`, points: shareBonusPoints(2, winners.length), playerNames: winners });
+      bonuses.push({ key: "buzzer", title: "REKIN", description: `${bestCount} pierwszych zgłoszeń`, points: shareBonusPoints(b.shark ?? 2, winners.length), playerNames: winners });
     }
   }
 
@@ -268,7 +269,7 @@ export const buildEndBonuses = (playerStats = [], players = [], wheelChampionBon
   if (riskTakers.length > 0) {
     const best = [...riskTakers].sort((a, b) => b.riskWins - a.riskWins)[0];
     const tied = riskTakers.filter((stats) => stats.riskWins === best.riskWins).map((stats) => stats.name);
-    bonuses.push({ key: "risk", title: "RYZYKANT", description: `${best.riskWins} wygranych w licytacjach, kołach i pojedynkach`, points: shareBonusPoints(2, tied.length), playerNames: tied });
+    bonuses.push({ key: "risk", title: "RYZYKANT", description: `${best.riskWins} wygranych w licytacjach, kołach i pojedynkach`, points: shareBonusPoints(b.risk ?? 2, tied.length), playerNames: tied });
   }
 
   // SERIA POMYŁEK: wygrywa gracz z najdłuższą serią pudłospustów —
@@ -284,27 +285,34 @@ export const buildEndBonuses = (playerStats = [], players = [], wheelChampionBon
       key: "lossstreak",
       title: "SERIA POMYŁEK",
       description: `${bestLoss} pudłospustów z rzędu — sportowa zaliczka`,
-      points: shareBonusPoints(1, lossWinners.length),
+      points: shareBonusPoints(b.failstreak ?? 1, lossWinners.length),
       playerNames: lossWinners,
     });
   }
 
-  const wheelBonusPoints = Number(wheelChampionBonus);
+  // KOLARZ: 1. i 2. miejsce w sumie punktów rundy z kół fortuny.
+  // Przy remisie na miejscu punkty bonusu dzielą się między współdzielących.
   const wheelRacers = (players || []).filter((player) => (Number(player.wheelPoints) || 0) > 0);
-  if (wheelRacers.length > 0 && Number.isFinite(wheelBonusPoints) && wheelBonusPoints > 0) {
+  if (wheelRacers.length > 0) {
     const wheelSorted = [...wheelRacers].sort((a, b) =>
       (Number(b.wheelPoints) || 0) - (Number(a.wheelPoints) || 0)
     );
-    const wheelBestPoints = Number(wheelSorted[0].wheelPoints) || 0;
-    const wheelTied = wheelSorted
-      .filter((player) => (Number(player.wheelPoints) || 0) === wheelBestPoints)
-      .map((player) => player.name);
-    bonuses.push({
-      key: "wheel",
-      title: "KOLARZ",
-      description: `${wheelBestPoints} pkt zdobytych w kole fortuny`,
-      points: shareBonusPoints(wheelBonusPoints, wheelTied.length),
-      playerNames: wheelTied,
+    const distinctScores = [...new Set(wheelSorted.map((player) => Number(player.wheelPoints) || 0))];
+    const cyclistPlaces = [
+      { score: distinctScores[0], points: b.cyclistFirst ?? 3, place: "1. miejsce" },
+      { score: distinctScores[1], points: b.cyclistSecond ?? 1, place: "2. miejsce" },
+    ].filter((entry) => entry.score !== undefined);
+    cyclistPlaces.forEach((entry) => {
+      const names = wheelSorted
+        .filter((player) => (Number(player.wheelPoints) || 0) === entry.score)
+        .map((player) => player.name);
+      bonuses.push({
+        key: `wheel-${entry.place}`,
+        title: "KOLARZ",
+        description: `${entry.place} w kole fortuny (${entry.score} pkt)`,
+        points: shareBonusPoints(entry.points, names.length),
+        playerNames: names,
+      });
     });
   }
 

@@ -14,6 +14,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import { AppContext } from "../../contexts/AppContext";
 import AnswerButton from "./AnswerButton";
 import WheelQuestion from "./WheelQuestion";
+import { circlePlacePoints } from "../../utils/quizScoring";
 import GameTimer from "./GameTimer";
 import { reactNodeToText } from "../../utils/quizStorage";
 
@@ -100,6 +101,10 @@ const Question = ({ category }) => {
     wiemLepiejRejectEvent,
     setAnswererPick,
     evaluateAnswer,
+    answerDeltaFor,
+    foreheadQuestions,
+    adjustForeheadQuestions,
+    quizScoring,
     questionPoints,
     brzytwaRemoved,
     brzytwaUsed,
@@ -567,16 +572,15 @@ const Question = ({ category }) => {
   const circleMoves = useMemo(() => {
     if (!circleRound) return [];
     const n = circleRound.order.length;
-    const top = n >= 4 ? 3 : 2;
-    const placePoints = (place) => Math.max(-2, top - place);
     return circleRound.order
       .map((name) => {
         const e = circleRound.eliminated.indexOf(name);
-        return e >= 0 ? { name, place: n - e, delta: placePoints(n - e) } : null;
+        const place = n - e;
+        return e >= 0 ? { name, place, delta: circlePlacePoints(place, quizScoring.circle) } : null;
       })
       .filter(Boolean)
       .sort((a, b) => a.place - b.place);
-  }, [circleRound]);
+  }, [circleRound, quizScoring]);
   const circleAllEliminated = Boolean(circleRound)
     && circleRound.eliminated.length === circleRound.order.length
     && circleRound.order.length > 0;
@@ -633,7 +637,7 @@ const Question = ({ category }) => {
   if (category?.type === "wheel") {
     return (
       <WheelQuestion
-        category={{ ...category, wheelValues: selectedQuestion.wheelValues ?? category.wheelValues, vowelCost: selectedQuestion.vowelCost ?? category.vowelCost, timerSeconds: selectedQuestion.timerSeconds ?? category.timerSeconds, wheelHint: selectedQuestion.wheelHint || selectedQuestion.context, wheelCategory: selectedQuestion.wheelCategory || "" }}
+        category={{ ...category, wheelValues: selectedQuestion.wheelValues ?? category.wheelValues, vowelCost: selectedQuestion.vowelCost ?? category.vowelCost ?? quizScoring.wheel.vowelCost, timerSeconds: selectedQuestion.timerSeconds ?? category.timerSeconds, wheelHint: selectedQuestion.wheelHint || selectedQuestion.context, wheelCategory: selectedQuestion.wheelCategory || "" }}
         question={selectedQuestion}
         players={gameSettings.players}
         wheelRoundState={wheelRoundState}
@@ -643,6 +647,7 @@ const Question = ({ category }) => {
         onFinish={handleGoBackAndUpdate}
         onExit={handleGoBackWithLog}
         wheelControlEvent={wheelControlEvent}
+        guessBonus={quizScoring.wheel.guessBonus}
       />
     );
   }
@@ -936,7 +941,7 @@ const Question = ({ category }) => {
             KTO PIERWSZY, TEN LEPSZY
           </button>
           <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.45)" }}>
-            Trafienie: +{questionPoints()} pkt · Pudło: −{questionPoints()} pkt
+            Trafienie: {answerDeltaFor("correct") > 0 ? "+" : ""}{answerDeltaFor("correct")} pkt · Pudło: {answerDeltaFor("wrong") > 0 ? "+" : ""}{answerDeltaFor("wrong")} pkt
           </Typography>
         </div>
       )}
@@ -953,14 +958,23 @@ const Question = ({ category }) => {
 
       {/* Kto odpowiada - informacja jest w nagłówku obok nazwy kategorii */}
 
+      {category?.type === "forehead" && isQuestionActive && (
+        <div style={{ position: "fixed", top: "68px", left: "50%", transform: "translateX(-50%)", zIndex: "var(--layer-game-buzzer, 60)", display: "flex", alignItems: "center", gap: "10px", background: "rgba(15,23,42,0.94)", border: "1px solid rgba(239,68,68,0.45)", borderRadius: "14px", padding: "8px 14px", color: "#fff" }}>
+          <span style={{ fontSize: "0.72rem", fontWeight: 900, letterSpacing: "1px", color: "rgba(255,255,255,0.65)" }}>PYTAŃ DO HASŁA</span>
+          <button onClick={() => adjustForeheadQuestions(-1)} disabled={foreheadQuestions <= 0} style={{ background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.2)", color: "#fff", borderRadius: "8px", width: "30px", height: "30px", fontWeight: 900, cursor: "pointer", opacity: foreheadQuestions <= 0 ? 0.4 : 1 }}>−</button>
+          <span style={{ fontSize: "1.05rem", fontWeight: 900, minWidth: "1.4em", textAlign: "center", color: "#f87171" }}>{foreheadQuestions}</span>
+          <button onClick={() => adjustForeheadQuestions(1)} style={{ background: "rgba(255,255,255,0.1)", border: "1px solid rgba(255,255,255,0.2)", color: "#fff", borderRadius: "8px", width: "30px", height: "30px", fontWeight: 900, cursor: "pointer" }}>+</button>
+        </div>
+      )}
+
       {/* Ocena odpowiedzi odpowiadającego */}
       {pickMode && isQuestionActive && answerer && showAnswer && !answerEvaluated && (
         <div style={{ position: "fixed", bottom: "24px", left: "50%", transform: "translateX(-50%)", zIndex: "var(--layer-game-buzzer, 60)", display: "flex", gap: "12px" }}>
           <button onClick={() => { setAnswerEvaluated(true); evaluateAnswer("correct"); }} style={{ background: "#2ecc71", color: "#000", border: "none", padding: "14px 28px", borderRadius: "14px", fontWeight: "900", cursor: "pointer" }}>
-            {answerer.toUpperCase()} TRAFIŁ (+{questionPoints()})
+            {answerer.toUpperCase()} TRAFIŁ ({answerDeltaFor("correct") > 0 ? "+" : ""}{answerDeltaFor("correct")} pkt)
           </button>
           <button onClick={() => { setAnswerEvaluated(true); evaluateAnswer("wrong"); }} style={{ background: "#ef4444", color: "#fff", border: "none", padding: "14px 28px", borderRadius: "14px", fontWeight: "900", cursor: "pointer" }}>
-            {answerer.toUpperCase()} PUDŁO (−{questionPoints()})
+            {answerer.toUpperCase()} PUDŁO ({answerDeltaFor("wrong") > 0 ? "+" : ""}{answerDeltaFor("wrong")} pkt)
           </button>
         </div>
       )}
@@ -1401,13 +1415,13 @@ const Question = ({ category }) => {
                           onClick={() => resolveAuctionResult(true, category.name, selectedQuestion, auctionWinnerPick)}
                           style={{ background: "#2ecc71", border: "none", color: "#000", padding: "14px 32px", borderRadius: "14px", fontWeight: "900", fontSize: "1rem", cursor: "pointer" }}
                         >
-                          {(auctionWinnerPick || winner[0]).toUpperCase()} ZGADŁ (+{questionPoints()} pkt)
+                          {(auctionWinnerPick || winner[0]).toUpperCase()} ZGADŁ (+{quizScoring.auction.correct} pkt)
                         </button>
                         <button
                           onClick={() => resolveAuctionResult(false, category.name, selectedQuestion, auctionWinnerPick)}
                           style={{ background: "#ef4444", border: "none", color: "#fff", padding: "14px 32px", borderRadius: "14px", fontWeight: "900", fontSize: "1rem", cursor: "pointer" }}
                         >
-                          {(auctionWinnerPick || winner[0]).toUpperCase()} PUDŁO (−{questionPoints()} pkt)
+                          {(auctionWinnerPick || winner[0]).toUpperCase()} PUDŁO ({quizScoring.auction.wrong} pkt)
                         </button>
                       </Box>
                     ) : (

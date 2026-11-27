@@ -49,7 +49,7 @@ const DEFAULT_WHEEL_SEGMENTS = [
   { value: 400, weight: 1 },
 ];
 
-const WheelQuestion = ({ category, question, players, wheelRoundState, onWheelRoundStateChange, onWheelRoundAction, onAssignChooser, onFinish, onExit, wheelControlEvent }) => {
+const WheelQuestion = ({ category, question, players, wheelRoundState, onWheelRoundStateChange, onWheelRoundAction, onAssignChooser, onFinish, onExit, wheelControlEvent, guessBonus = 10 }) => {
   const phrase = question.correctAnswer?.[0] || "";
   const questionKey = `${category.name}:${question.no ?? phrase}`;
   const savedRound = wheelRoundState?.questionKey === questionKey ? wheelRoundState : null;
@@ -205,7 +205,7 @@ const WheelQuestion = ({ category, question, players, wheelRoundState, onWheelRo
       const award = isSolver ? solverAwardDelta : 0;
       if (earned <= 0 && !isSolver && award === 0) return null;
       const extra = {
-        wheelPoints: (Number(player.wheelPoints) || 0) + earned + (isSolver ? 10 : 0),
+        wheelPoints: (Number(player.wheelPoints) || 0) + earned + (isSolver ? guessBonus : 0),
       };
       if (isSolver) extra.wheelWins = (Number(player.wheelWins) || 0) + 1;
       return { playerIndex: index, delta: award, extra };
@@ -743,6 +743,7 @@ WheelQuestion.propTypes = {
   onWheelRoundStateChange: PropTypes.func.isRequired,
   onFinish: PropTypes.func.isRequired,
   onExit: PropTypes.func.isRequired,
+  guessBonus: PropTypes.number,
   wheelControlEvent: PropTypes.shape({
     id: PropTypes.string,
     action: PropTypes.oneOf(["start", "stop", "letter", "buyVowel"]),
@@ -754,6 +755,7 @@ WheelQuestion.propTypes = {
 WheelQuestion.defaultProps = {
   wheelControlEvent: null,
   wheelRoundState: null,
+  guessBonus: 10,
 };
 
 export default WheelQuestion;

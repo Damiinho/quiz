@@ -5,6 +5,7 @@ import { defaultQuizzes } from "../data/defaultQuizzes";
 import { ensureQuizIdentity } from "../utils/quizIdentity";
 import { compactGameSnapshot, compactQuizLog, restoreQuizProgress } from "../utils/gameHistory";
 import { isAnswerWindowOpen } from "../utils/answerWindow";
+import { getQuizScoring, foreheadPointsFor } from "../utils/quizScoring";
 import {
   acknowledgeAnswer,
   syncStateToCloud,
@@ -84,6 +85,7 @@ export const AppProvider = ({ children }) => {
   const [brzytwaRemoved, setBrzytwaRemoved] = useState(null);
   const [brzytwaUsed, setBrzytwaUsed] = useState(false);
   const [brzytwaRequest, setBrzytwaRequest] = useState(null);
+  const [foreheadQuestions, setForeheadQuestions] = useState(0);
   const [chooser, setChooser] = useState(null);
   const [chooserBuzzerMode, setChooserBuzzerMode] = useState(false);
   const chooserRef = useRef(chooser);
@@ -149,8 +151,7 @@ export const AppProvider = ({ children }) => {
     soundEffects: true,
     focusMode: false,
     boardScale: "normal", // compact | normal | large | extraLarge
-    logVisibility: "normal", // normal | hidden
-    wheelChampionBonus: 5 // punkty bonusowe dla mistrza koła fortuny (0 = bez bonusu)
+    logVisibility: "normal" // normal | hidden
   };
   const [appSettings, setAppSettings] = useState(() => ({
     ...defaultAppSettings,
@@ -271,6 +272,7 @@ export const AppProvider = ({ children }) => {
         blockedAnswerer: blockedAnswerer,
         brzytwaRemoved: brzytwaRemoved,
         brzytwaUsed: brzytwaUsed,
+        foreheadQuestions: foreheadQuestions,
         brzytwaEnabled: gameSettings.quiz?.brzytwaEnabled !== false,
         answerRevealed: showAnswer,
         chooser: chooser,
@@ -336,7 +338,7 @@ export const AppProvider = ({ children }) => {
     }, 500);
 
     return () => clearTimeout(timeoutId);
-  }, [isQuestionActive, gameSettings, scoreHistory, quizLog, gameCode, onlineBackend, selectedCategoryName, currentQuestionData, wheelRoundState, undoPointer, buzzerQueue, auctionBids, playerAnswers, auctionStage, isAuctionTimerRunning, showAnswer, gameBets, bettingRound, answerer, answererChoice, challengerChoice, blockedAnswerer, brzytwaRemoved, brzytwaUsed, chooser, chooserBuzzerMode, buzzerOverride, pendingPicks, duelPair, circleRound, wiemLepiejChallenge]);
+  }, [isQuestionActive, gameSettings, scoreHistory, quizLog, gameCode, onlineBackend, selectedCategoryName, currentQuestionData, wheelRoundState, undoPointer, buzzerQueue, auctionBids, playerAnswers, auctionStage, isAuctionTimerRunning, showAnswer, gameBets, bettingRound, answerer, answererChoice, challengerChoice, blockedAnswerer, brzytwaRemoved, brzytwaUsed, foreheadQuestions, chooser, chooserBuzzerMode, buzzerOverride, pendingPicks, duelPair, circleRound, wiemLepiejChallenge]);
 
   useEffect(() => {
     let eventSource = null;
@@ -787,6 +789,7 @@ export const AppProvider = ({ children }) => {
     setWiemLepiejChallenge(null);
     setBrzytwaRemoved(null);
     setBrzytwaUsed(false);
+    setForeheadQuestions(0);
     setAuctionBids({});
     setAuctionStage(0);
     setIsAuctionTimerRunning(false);
@@ -830,6 +833,7 @@ export const AppProvider = ({ children }) => {
     setWiemLepiejChallenge(null);
     setBrzytwaRemoved(null);
     setBrzytwaUsed(false);
+    setForeheadQuestions(0);
     questionOpenedAtRef.current = null;
     questionBuzzersRef.current = [];
     correctBuzzesRef.current = [];
@@ -971,6 +975,12 @@ export const AppProvider = ({ children }) => {
     if (allBet) setBettingRound((prev) => prev && !prev.revealed ? { ...prev, revealed: true } : prev);
   }, [bettingRound, gameSettings.players]);
 
+  // Czółko: host liczy pytania „prawda/fałsz" zadane do hasła -
+  // od liczby zależą punkty (quiz.scoring.forehead.ladder).
+  const adjustForeheadQuestions = useCallback((delta) => {
+    setForeheadQuestions((prev) => Math.max(0, prev + (Number(delta) || 0)));
+  }, []);
+
   const setAnswererPick = useCallback((playerName, { bypassBlock = false } = {}) => {
     if (!playerName) return;
     if (!bypassBlock && blockedAnswerer && playerName === blockedAnswerer) return;
@@ -1080,6 +1090,8 @@ export const AppProvider = ({ children }) => {
     return Number.isFinite(pts) && pts > 0 ? pts : 10;
   }, [gameSettings.quiz, selectedCategoryName, wiemLepiejChallenge]);
 
+  const quizScoring = useMemo(() => getQuizScoring(gameSettings.quiz), [gameSettings.quiz]);
+
   // BRZYTWA: gracz wysyła event, host usuwa losową złą odpowiedź
   useEffect(() => {
     if (!brzytwaRequest) return;
@@ -1100,12 +1112,15 @@ export const AppProvider = ({ children }) => {
     if (!canUse) { setBrzytwaRequest(null); return; }
     const removed = wrong[Math.floor(Math.random() * wrong.length)];
     const before = getGameSnapshot();
-    const pts = questionPoints();
+    const sc = getQuizScoring(gameSettings.quiz);
     const idx = gameSettings.players.findIndex((p) => p.name === brzytwaRequest.name);
     let cost = 0;
     if (idx >= 0) {
       const uses = Number(gameSettings.players[idx].brzytwaUses || 0);
-      cost = uses === 0 ? 0 : Math.max(1, Math.floor(pts / 2));
+      const firstFree = sc.brzytwa.firstFree !== false;
+      cost = (firstFree && uses === 0)
+        ? 0
+        : Math.max(1, Math.round((Number(sc.standard.correct) || 1) / (Number(sc.brzytwa.costDivisor) || 2)));
       const nextPlayers = gameSettings.players.map((p, i) => i === idx
         ? { ...p, brzytwaUses: uses + 1, points: p.points - cost }
         : p);
@@ -1114,12 +1129,13 @@ export const AppProvider = ({ children }) => {
     setBrzytwaRemoved(removed);
     setBrzytwaUsed(true);
     setBrzytwaRequest(null);
+    playHostSound("brzytwa.mp3");
     const after = getGameSnapshot();
     addToLog({
       type: "BRZYTWA_USED",
       description: `BRZYTWA: ${brzytwaRequest.name} usunął(a) odpowiedź "${removed}"${cost > 0 ? ` (koszt: -${cost} pkt)` : " (za darmo)"}`
     }, { before, after });
-  }, [brzytwaRequest, isQuestionActive, showAnswer, brzytwaUsed, gameSettings, selectedCategoryName, currentQuestionData, questionPoints, getGameSnapshot, addToLog]);
+  }, [brzytwaRequest, isQuestionActive, showAnswer, brzytwaUsed, gameSettings, selectedCategoryName, currentQuestionData, getGameSnapshot, addToLog, playHostSound]);
 
   // WIEM LEPIEJ: odpowiadający przyznaje, że nie wie — challenger +1, answerer -1, challenger wyznacza
   useEffect(() => {
@@ -1133,8 +1149,9 @@ export const AppProvider = ({ children }) => {
     const aIdx = gameSettings.players.findIndex((p) => p.name === answerer);
     if (aIdx < 0) { setWiemLepiejConcedeRequest(null); return; }
     const before = getGameSnapshot();
+    const admitPoints = getQuizScoring(gameSettings.quiz).wiemLepiej.answererAdmit;
     const nextPlayers = gameSettings.players.map((p, i) =>
-      i === aIdx ? { ...p, points: p.points - 1 } : p
+      i === aIdx ? { ...p, points: p.points + admitPoints } : p
     );
     setGameSettings({ ...gameSettings, players: nextPlayers });
     setAnswerer(challenger);
@@ -1143,7 +1160,7 @@ export const AppProvider = ({ children }) => {
     const after = getGameSnapshot({ gameSettings: { ...gameSettings, players: nextPlayers } });
     addToLog({
       type: "WIEM_LEPIEJ_CONCEDE",
-      description: `WIEM LEPIEJ: ${answerer} przyznał, że nie wie (-1). ${challenger} odpowiada za 1 pkt.`
+      description: `WIEM LEPIEJ: ${answerer} przyznał, że nie wie (${admitPoints} pkt). ${challenger} odpowiada.`
     }, { before, after });
   }, [wiemLepiejConcedeRequest, wiemLepiejChallenge, answerer, showAnswer, gameSettings, getGameSnapshot, addToLog]);
 
@@ -1201,29 +1218,67 @@ export const AppProvider = ({ children }) => {
     }, { before, after });
   }, [getGameSnapshot, gameSettings, addToLog]);
 
+  // Punkty za ocenę odpowiedzi - wspólna logika dla evaluateAnswer
+  // i podglądu na przyciskach u hosta. Uwzględnia tryb buzzera,
+  // czółko, wyznaczenie siebie i aktywne WIEM LEPIEJ.
+  const answerDeltaFor = useCallback((result) => {
+    if (result !== "correct" && result !== "wrong") return 0;
+    const sc = getQuizScoring(gameSettings.quiz);
+    const cat = gameSettings.quiz?.categories?.find((c) => c.name === selectedCategoryName);
+    const q = currentQuestionData;
+    const buzzerMode = buzzerOverride
+      || (cat?.buzzerMode && cat.buzzerMode !== "none" ? cat.buzzerMode : (q?.buzzerMode || "none"));
+    const isSelf = Boolean(chooser) && Boolean(answerer)
+      && chooser.toLowerCase() === answerer.toLowerCase();
+    const wl = sc.wiemLepiej;
+    const challenge = wiemLepiejChallenge;
+    if (challenge?.stage === "challengerTurn") {
+      return result === "correct" ? wl.challengerCorrect : wl.challengerWrong;
+    }
+    if (challenge) {
+      if (result === "correct") {
+        return isSelf ? sc.standard.selfCorrect : sc.standard.correct;
+      }
+      return (isSelf ? sc.standard.selfWrong : sc.standard.wrong) + wl.answererWrongExtra;
+    }
+    if (buzzerMode === "first") {
+      return result === "correct" ? sc.buzzer.correct : sc.buzzer.wrong;
+    }
+    if (cat?.type === "forehead") {
+      if (result === "correct") return foreheadPointsFor(foreheadQuestions, sc.forehead);
+      return foreheadQuestions >= Number(sc.forehead.exhaustedAfter)
+        ? Number(sc.forehead.exhaustedPoints) || 0
+        : Number(sc.forehead.wrongPoints) || 0;
+    }
+    const g = sc.standard;
+    if (result === "correct") return isSelf ? g.selfCorrect : g.correct;
+    return isSelf ? g.selfWrong : g.wrong;
+  }, [gameSettings.quiz, selectedCategoryName, currentQuestionData, buzzerOverride, answerer, chooser, wiemLepiejChallenge, foreheadQuestions]);
+
   const evaluateAnswer = useCallback((result) => {
     if (result !== "correct" && result !== "wrong") return;
     const name = answerer;
     if (!name) return;
     const idx = gameSettings.players.findIndex((p) => p.name === name);
     if (idx < 0) return;
-    const pts = questionPoints();
+    const delta = answerDeltaFor(result);
     const challenge = wiemLepiejChallenge;
     const challengerTurn = challenge?.stage === "challengerTurn";
-    const delta = challengerTurn ? (result === "correct" ? 1 : -1) : (result === "correct" ? pts : (challenge ? -1 : -pts));
+    const scoring = getQuizScoring(gameSettings.quiz);
     changePlayerPoints(idx, delta);
     if (challenge && !challengerTurn) {
       if (result === "correct") {
         const cIdx = gameSettings.players.findIndex((p) => p.name === challenge.challenger);
         if (cIdx >= 0) {
           const cBefore = getGameSnapshot();
-          const nextPlayers = gameSettings.players.map((p, i) => i === cIdx ? { ...p, points: p.points - 1 } : p);
+          const cPenalty = scoring.wiemLepiej.challengerPenalty;
+          const nextPlayers = gameSettings.players.map((p, i) => i === cIdx ? { ...p, points: p.points + cPenalty } : p);
           const nextSettings = { ...gameSettings, players: nextPlayers };
           setGameSettings(nextSettings);
           const cAfter = getGameSnapshot({ gameSettings: nextSettings });
           addToLog({
             type: "WIEM_LEPIEJ_RESOLVED",
-            description: `WIEM LEPIEJ: ${answerer} odpowiedział dobrze — ${challenge.challenger} -1 pkt`
+            description: `WIEM LEPIEJ: ${answerer} odpowiedział dobrze — ${challenge.challenger} ${scoring.wiemLepiej.challengerPenalty} pkt`
           }, { before: cBefore, after: cAfter });
         }
         setWiemLepiejChallenge(null);
@@ -1240,17 +1295,22 @@ export const AppProvider = ({ children }) => {
       addToLog({
         type: "WIEM_LEPIEJ_RESOLVED",
         description: result === "correct"
-          ? `WIEM LEPIEJ: ${answerer} (challenger) odpowiedział dobrze +1 pkt i wyznacza`
-          : `WIEM LEPIEJ: ${answerer} (challenger) pudłował -1 pkt — obie strony straciły`
+          ? `WIEM LEPIEJ: ${answerer} (challenger) odpowiedział dobrze ${delta > 0 ? "+" : ""}${delta} pkt i wyznacza`
+          : `WIEM LEPIEJ: ${answerer} (challenger) pudłował ${delta} pkt — obie strony straciły`
       });
     }
-    if (result === "correct") {
-      // BŁYSKAWICA liczy tylko buzz zakończony dobrym trafieniem.
-      const buzzerEntry = questionBuzzersRef.current.find(
-        (b) => b.player.toLowerCase() === name.toLowerCase()
-      );
-      if (buzzerEntry && !correctBuzzesRef.current.some((b) => b.player.toLowerCase() === name.toLowerCase())) {
-        correctBuzzesRef.current = [...correctBuzzesRef.current, { player: name, responseMs: buzzerEntry.responseMs }];
+    const catType = gameSettings.quiz?.categories?.find((c) => c.name === selectedCategoryName)?.type;
+    const foreheadKeepsChooser = catType === "forehead"
+      && delta >= Number(scoring.forehead.chooserMinPoints ?? 0);
+    if (result === "correct" || foreheadKeepsChooser) {
+      if (result === "correct") {
+        // BŁYSKAWICA liczy tylko buzz zakończony dobrym trafieniem.
+        const buzzerEntry = questionBuzzersRef.current.find(
+          (b) => b.player.toLowerCase() === name.toLowerCase()
+        );
+        if (buzzerEntry && !correctBuzzesRef.current.some((b) => b.player.toLowerCase() === name.toLowerCase())) {
+          correctBuzzesRef.current = [...correctBuzzesRef.current, { player: name, responseMs: buzzerEntry.responseMs }];
+        }
       }
       setChooser(name);
       setBlockedAnswerer(null);
@@ -1266,7 +1326,7 @@ export const AppProvider = ({ children }) => {
       }
       return prev;
     });
-  }, [answerer, gameSettings, questionPoints, changePlayerPoints, wiemLepiejChallenge, getGameSnapshot, addToLog]);
+  }, [answerer, answerDeltaFor, gameSettings, selectedCategoryName, changePlayerPoints, wiemLepiejChallenge, getGameSnapshot, addToLog]);
 
   // Koło fortuny: wygrany odgadujący hasło zostaje wyznaczającym
   // na następne pytanie (jak przy trafieniu w evaluateAnswer).
@@ -1346,10 +1406,10 @@ export const AppProvider = ({ children }) => {
     const [topName, topBid] = bids[0] || [];
     const winnerName = overrideValid ? winnerNameOverride : topName;
     const winnerBid = overrideValid ? (Number(auctionBids[winnerNameOverride]) || 0) : topBid;
-    const pts = questionPoints();
+    const auctionScoring = getQuizScoring(gameSettings.quiz).auction;
     if (winnerName) {
       const idx = gameSettings.players.findIndex((p) => p.name === winnerName);
-      if (idx >= 0) changePlayerPoints(idx, success ? pts : -pts);
+      if (idx >= 0) changePlayerPoints(idx, success ? auctionScoring.correct : auctionScoring.wrong);
       if (success) {
         setChooser(winnerName);
         setBlockedAnswerer(null);
@@ -1373,7 +1433,7 @@ export const AppProvider = ({ children }) => {
     setIsAuctionTimerRunning(false);
     setAuctionPassivePenalized([]);
     finishQuestion(categoryName, question);
-  }, [auctionBids, gameSettings.players, questionPoints, changePlayerPoints, finishQuestion, addToLog]);
+  }, [auctionBids, gameSettings.players, gameSettings.quiz, changePlayerPoints, finishQuestion, addToLog]);
 
   // Kara za pasywność w licytacji: -1 pkt dla gracza bez aktywnej oferty.
   // Jednorazowo na gracza w ramach danej licytacji.
@@ -1383,16 +1443,17 @@ export const AppProvider = ({ children }) => {
     const idx = gameSettings.players.findIndex((p) => p.name === playerName);
     if (idx < 0) return;
     const before = getGameSnapshot();
+    const passivePenalty = getQuizScoring(gameSettings.quiz).auction.passivePenalty;
     const nextGameSettings = {
       ...gameSettings,
-      players: gameSettings.players.map((p, i) => i === idx ? { ...p, points: p.points - 1 } : p),
+      players: gameSettings.players.map((p, i) => i === idx ? { ...p, points: p.points + passivePenalty } : p),
     };
     const after = getGameSnapshot({ gameSettings: nextGameSettings });
     setGameSettings(nextGameSettings);
     setAuctionPassivePenalized((prev) => [...prev, playerName]);
     addToLog({
       type: "AUCTION_PASSIVE",
-      description: `Kara za pasywność: ${playerName} -1 pkt`,
+      description: `Kara za pasywność: ${playerName} ${passivePenalty} pkt`,
     }, { before, after });
   }, [auctionBids, auctionPassivePenalized, gameSettings, getGameSnapshot, addToLog]);
 
@@ -1690,11 +1751,15 @@ export const AppProvider = ({ children }) => {
     answerer,
     setAnswererPick,
     evaluateAnswer,
+    answerDeltaFor,
     questionPoints,
     resolveAuctionResult,
     brzytwaRemoved,
     brzytwaUsed,
     requestBrzytwa,
+    foreheadQuestions,
+    adjustForeheadQuestions,
+    quizScoring,
     chooser,
     assignChooser,
     chooserBuzzerMode,
@@ -1811,7 +1876,7 @@ export const AppProvider = ({ children }) => {
     resetSavedGame, startNewQuiz, addCustomQuiz, removeCustomQuiz, updateCustomQuiz, 
     loadDownloadedState, setPlayerAnswers, getGameSnapshot, gameBets, settleBet, bettingRound,
     startBettingRound, setBettingAnswerer, revealBettingQuestion, settleBettingRound,
-    answerer, setAnswererPick, evaluateAnswer, questionPoints, resolveAuctionResult, brzytwaRemoved, brzytwaUsed, requestBrzytwa, chooser, assignChooser, chooserBuzzerMode, drawRandomChooser, startChooserBuzzer, cancelChooserBuzzer, buzzerOverride, setQuestionBuzzerMode, resolveDuelOutcome, setDuelPair, pendingPicks, answererChoice, challengerChoice, answerPickEvent, wiemLepiejRejectEvent, approvePendingPick, rejectPendingPick, duelPair, duelDraftPair, setDuelDraftPair, circleRound, startCircleRound, circleEliminate, circleSetCurrent, circleNext, circleUndo, wiemLepiejChallenge,
+    answerer, setAnswererPick, evaluateAnswer, answerDeltaFor, questionPoints, resolveAuctionResult, brzytwaRemoved, brzytwaUsed, requestBrzytwa, foreheadQuestions, adjustForeheadQuestions, quizScoring, chooser, assignChooser, chooserBuzzerMode, drawRandomChooser, startChooserBuzzer, cancelChooserBuzzer, buzzerOverride, setQuestionBuzzerMode, resolveDuelOutcome, setDuelPair, pendingPicks, answererChoice, challengerChoice, answerPickEvent, wiemLepiejRejectEvent, approvePendingPick, rejectPendingPick, duelPair, duelDraftPair, setDuelDraftPair, circleRound, startCircleRound, circleEliminate, circleSetCurrent, circleNext, circleUndo, wiemLepiejChallenge,
     openCategory, closeCategory, finishQuestion, toggleAnswer, changePlayerPoints, applyEndBonuses,
     togglePlayerWiemLepiej, addPlayerInGame, removePlayerInGame, approvePlayer, disconnectPlayer, raiseAuctionBid, withdrawAuctionBid,
     advanceAuctionStageGame, auctionPassivePenalized, penalizeAuctionPassive

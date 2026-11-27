@@ -7,6 +7,7 @@ import EmojiEventsIcon from "@mui/icons-material/EmojiEvents";
 import FileDownloadIcon from "@mui/icons-material/FileDownload";
 import { downloadCsv } from "../utils/quizStorage";
 import { buildScoreReportRows, getScoreTimeline, buildPlayerStats, buildEndBonuses } from "../utils/gameHistory";
+import { getQuizScoring } from "../utils/quizScoring";
 
 const CHART_COLORS = ["#2ecc71", "#60a5fa", "#f59e0b", "#f472b6", "#a78bfa", "#22d3ee", "#fb7185", "#a3e635"];
 
@@ -155,13 +156,13 @@ ScoreHistoryChart.propTypes = {
 
 const Ranking = ({ open, onClose }) => {
   const navigate = useNavigate();
-  const { gameSettings, quizLog, undoPointer, resetSavedGame, applyEndBonuses, appSettings } = useContext(AppContext);
+  const { gameSettings, quizLog, undoPointer, resetSavedGame, applyEndBonuses } = useContext(AppContext);
 
   const sortedPlayers = [...(gameSettings.players || [])].sort((a, b) => b.points - a.points);
   const scoreTimeline = getScoreTimeline(quizLog, undoPointer, gameSettings.players || []);
   const playerStats = buildPlayerStats(quizLog, undoPointer, gameSettings.players || [], gameSettings.quiz);
   const statsByName = new Map(playerStats.map((stats) => [stats.name, stats]));
-  const endBonuses = buildEndBonuses(playerStats, gameSettings.players || [], appSettings?.wheelChampionBonus ?? 5);
+  const endBonuses = buildEndBonuses(playerStats, gameSettings.players || [], getQuizScoring(gameSettings.quiz).bonuses);
   const wheelHasActivity = (gameSettings.players || []).some((player) => (Number(player.wheelPoints) || 0) > 0 || (Number(player.wheelWins) || 0) > 0);
   const wheelStandings = wheelHasActivity
     ? [...(gameSettings.players || [])]

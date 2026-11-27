@@ -14,6 +14,8 @@ import CloudDownloadIcon from "@mui/icons-material/CloudDownload";
 import { downloadJson, readQuizFile } from "../utils/quizStorage";
 import { validateQuiz } from "../utils/quizValidation";
 import { shareQuizToCloud, fetchSharedQuiz, isSupabaseConfigured } from "../utils/cloudSync";
+import QuizScoringModal from "./QuizScoringModal";
+import GameRulesModal from "./GameRulesModal";
 
 const ReadySet = () => {
   const navigate = useNavigate();
@@ -43,6 +45,8 @@ const ReadySet = () => {
   const [cloudCodeInput, setCloudCodeInput] = useState("");
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudMessage, setCloudMessage] = useState("");
+  const [scoringQuiz, setScoringQuiz] = useState(null);
+  const [showRules, setShowRules] = useState(false);
 
   const hasSavedGame = gameSettings?.quiz?.name && gameSettings?.players?.length > 0;
 
@@ -119,6 +123,18 @@ const ReadySet = () => {
     addCustomQuiz(result.quiz);
     setCloudCodeInput("");
     setCloudMessage(`Quiz "${result.quiz.name}" dodany do biblioteki.`);
+  };
+
+  const handleSaveScoring = (quizWithScoring) => {
+    const customIndex = customQuizzes.findIndex(q => q.id === quizWithScoring.id || (!quizWithScoring.id && q.name === quizWithScoring.name));
+    if (customIndex >= 0) {
+      updateCustomQuiz(customIndex, quizWithScoring);
+    } else {
+      addCustomQuiz(quizWithScoring);
+    }
+    setSelectedQuizDetail(quizWithScoring);
+    setScoringQuiz(null);
+    setCloudMessage(`Punktacja quizu "${quizWithScoring.name}" zapisana.`);
   };
 
   const handleSaveQuestionEdit = (updatedQuestion) => {
@@ -380,6 +396,9 @@ const ReadySet = () => {
                 <button onClick={() => fileInputRef.current.click()} style={{ background: "#1e293b", border: "1px solid rgba(255,255,255,0.05)", borderRadius: "10px", padding: "12px 16px", color: "#fff", display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "0.6875rem", fontWeight: "700" }}>
                     <FileUploadIcon fontSize="small" /> WCZYTAJ ZESTAW
                 </button>
+                <button onClick={() => setShowRules(true)} style={{ background: "#1e293b", border: "1px solid rgba(74,222,128,0.35)", borderRadius: "10px", padding: "12px 14px", color: "#4ade80", cursor: "pointer", fontSize: "0.6875rem", fontWeight: "700" }}>
+                  ZASADY
+                </button>
                 {isSupabaseConfigured() && (
                   <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
                     <input
@@ -490,6 +509,12 @@ const ReadySet = () => {
                     <CloudUploadIcon fontSize="small" /> {cloudBusy ? "UDOSTĘPNIANIE..." : "UDOSTĘPNIJ W CHMURZE"}
                 </button>
                 )}
+                <button
+                    onClick={() => setScoringQuiz(selectedQuizDetail)}
+                    className="editor-view__btn editor-view__btn--outline"
+                >
+                    PUNKTACJA
+                </button>
                 {customQuizzes.some(q => q.id === selectedQuizDetail?.id || (!selectedQuizDetail?.id && q.name === selectedQuizDetail?.name)) && (
                     <button 
                         onClick={() => handleDeleteQuiz(selectedQuizDetail)}
@@ -519,6 +544,14 @@ const ReadySet = () => {
             )}
         </Paper>
       </Modal>
+
+      <QuizScoringModal
+        open={Boolean(scoringQuiz)}
+        quiz={scoringQuiz}
+        onClose={() => setScoringQuiz(null)}
+        onSave={handleSaveScoring}
+      />
+      <GameRulesModal open={showRules} onClose={() => setShowRules(false)} />
 
       {/* Category Detail Modal */}
       <Modal
