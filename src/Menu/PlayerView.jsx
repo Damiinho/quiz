@@ -495,7 +495,6 @@ const PlayerView = () => {
     && ["standard", "illustrated", "forehead", "album", "circle"].includes(catType)
     && effectiveBuzzerMode === "none"
     && !gameState?.isAuction && !gameState?.isWheel;
-  const bettingPhaseActive = Boolean(gameState?.bettingRound && !gameState.bettingRound.revealed && !gameState.bettingRound.settled);
   const wheelState = gameState?.wheel || null;
   const isMyWheelTurn = Boolean(wheelState?.turnPlayer) && wheelState.turnPlayer === playerName;
   const wheelGuessed = wheelState?.guessedLetters || [];
@@ -582,13 +581,11 @@ const PlayerView = () => {
   const canBuzz = isApproved
     && (gameState?.isQuestionActive || gameState?.chooserBuzzer)
     && !gameState?.isBiddingClosed
-    && !buzzerBlockedByMode
-    && !bettingPhaseActive;
+    && !buzzerBlockedByMode;
   const isMyAnswerTurn = isApproved
     && gameState?.answerer
     && String(gameState.answerer).toLowerCase() === String(playerName).toLowerCase()
     && !gameState?.answerRevealed
-    && !bettingPhaseActive
     && (gameState?.questionData?.answers?.length || 0) > 0;
   // Challenger wyzwania WIEM LEPIEJ odpowiada RÓWNOLEGLE z odpowiadającym.
   // W turze challengera (po pudle/koncesji odpowiadającego) "obecny
@@ -601,7 +598,6 @@ const PlayerView = () => {
     && String(gameState.wiemLepiejChallenge.challenger).toLowerCase() === String(playerName).toLowerCase()
     && gameState?.wiemLepiejChallenge?.stage !== "challengerTurn"
     && !gameState?.answerRevealed
-    && !bettingPhaseActive
     && (gameState?.questionData?.answers?.length || 0) > 0;
   const isAwaitingApproval = Boolean(myPlayerEntry) && myPlayerEntry.approved === false;
   const isNotOnRoster = !myPlayerEntry;
@@ -610,7 +606,7 @@ const PlayerView = () => {
   const myBetChoice = bettingRound?.bets?.[String(playerName || "").toLowerCase()] || null;
   const canBet = Boolean(
     isApproved && joined && code && playerName &&
-    bettingRound && !bettingRound.revealed && !bettingRound.settled &&
+    bettingRound && !bettingRound.settled &&
     bettingAnswerer && String(playerName).toLowerCase() !== bettingAnswerer.toLowerCase()
   );
 
@@ -870,7 +866,7 @@ const PlayerView = () => {
           )}
 
           {/* Obstawianie przed pytaniem */}
-          {bettingRound && !bettingRound.revealed && !bettingRound.settled && isApproved && (
+          {bettingRound && !bettingRound.settled && isApproved && (
             <Paper sx={{ p: 3, background: 'rgba(234, 179, 8, 0.07)', border: '1px solid rgba(234, 179, 8, 0.3)', borderRadius: '20px' }}>
               <Typography variant="subtitle2" fontWeight="900" sx={{ color: '#eab308', mb: 1.5, textTransform: 'uppercase', letterSpacing: '1px' }}>
                 Obstawianie
@@ -885,12 +881,12 @@ const PlayerView = () => {
                 </Typography>
               ) : myBetChoice ? (
                 <Typography variant="body2" sx={{ color: '#eab308', fontWeight: 900 }}>
-                  Twój typ: {myBetChoice === "yes" ? "ODPOWIE DOBRZE" : "PUDŁO"} — czekaj na pytanie.
+                  Twój typ: {myBetChoice === "yes" ? "ODPOWIE DOBRZE" : "PUDŁO"} — czekaj na ocenę.
                 </Typography>
               ) : (
                 <>
                   <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.75)', fontWeight: 700, mb: 1.5 }}>
-                    Czy <strong>{bettingAnswerer}</strong> odpowie dobrze na to pytanie? Typujesz tylko na podstawie kategorii — pytanie zobaczysz po złożeniu typów.
+                    Czy <strong>{bettingAnswerer}</strong> odpowie dobrze na to pytanie? Typ: +1 pkt za trafienie, −1 pkt za pudło.
                   </Typography>
                   <Box sx={{ display: 'flex', gap: 1.5 }}>
                     <Button
@@ -909,7 +905,7 @@ const PlayerView = () => {
                     </Button>
                   </Box>
                   <Typography variant="caption" sx={{ display: 'block', mt: 1, color: 'rgba(255,255,255,0.45)', fontWeight: 600 }}>
-                    Trafiony typ: +1 pkt. Pudło: −1 pkt.
+                    Punkty przydzieli mistrz gry po ocenie odpowiedzi.
                   </Typography>
                 </>
               )}

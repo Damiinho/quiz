@@ -90,10 +90,7 @@ const Question = ({ category }) => {
     wheelControlEvent,
     setCurrentQuestionData,
     bettingRound,
-    startBettingRound,
-    setBettingAnswerer,
-    revealBettingQuestion,
-    settleBettingRound,
+    awardBetPoints,
     answerer,
     answererChoice,
     challengerChoice,
@@ -130,6 +127,8 @@ const Question = ({ category }) => {
     setQuestionBuzzerMode,
   } = useContext(AppContext);
   const [answerEvaluated, setAnswerEvaluated] = useState(false);
+  const [evalResult, setEvalResult] = useState(null);
+  const [showBettingPanel, setShowBettingPanel] = useState(false);
   // Pojedynek: host najpierw wybiera wynik (zwycięzca/remis), potem
   // przydziela punkty, na końcu przechodzi do następnej rundy.
   const [duelOutcome, setDuelOutcome] = useState(null);
@@ -475,7 +474,7 @@ const Question = ({ category }) => {
     return () => { if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null; } };
   }, [isTimerRunning, playEffect]);
 
-  useEffect(() => { setAnswerEvaluated(false); }, [selectedQuestion?.id, category?.name, answerer]);
+  useEffect(() => { setAnswerEvaluated(false); setEvalResult(null); }, [selectedQuestion?.id, category?.name, answerer]);
   useEffect(() => { if (showAnswer) playEffect("reveal"); }, [showAnswer, playEffect]);
   useEffect(() => { if (!isAudioPlaying && audioRef.current) audioRef.current.pause(); }, [isAudioPlaying]);
 
@@ -678,60 +677,6 @@ const Question = ({ category }) => {
       <audio ref={audioZegarRef} src="/usable/tykanie.mp3" loop />
       <audio ref={audioKoniecRef} src="/usable/koniec.mp3" />
       <div className="sr-only" aria-live="polite">{answerAnnouncement}</div>
-
-      {/* Faza obstawiania przed pytaniem */}
-      {(bettingRound || selectedQuestion?.betting) && (
-        <div style={{
-          position: "fixed", inset: 0, zIndex: "calc(var(--layer-header) - 1)",
-          background: "rgba(15, 23, 42, 0.97)", backdropFilter: "blur(12px)",
-          display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
-          gap: "20px", padding: "24px", textAlign: "center"
-        }}>
-          {!bettingRound ? (
-            <>
-              <Typography variant="h4" fontWeight="900" sx={{ color: "#eab308", textTransform: "uppercase" }}>OBSTAWIANIE</Typography>
-              <Typography sx={{ color: "rgba(255,255,255,0.7)", maxWidth: "480px" }}>
-                To pytanie ma fazę typowania. Wybierz, kto odpowiada — gracze obstawią, czy trafi.
-              </Typography>
-              <button onClick={startBettingRound} style={{ background: "#eab308", color: "#000", border: "none", padding: "18px 48px", borderRadius: "16px", fontWeight: "900", fontSize: "1.1rem", cursor: "pointer", textTransform: "uppercase" }}>
-                ROZPOCZNIJ OBSTAWIANIE
-              </button>
-            </>
-          ) : !bettingRound.answerer ? (
-            <>
-              <Typography variant="h4" fontWeight="900" sx={{ color: "#eab308", textTransform: "uppercase" }}>KTO ODPOWIADA?</Typography>
-              <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2, justifyContent: "center", maxWidth: "640px" }}>
-                {gameSettings.players.map((player) => (
-                  <button key={player.name} onClick={() => setBettingAnswerer(player.name)} style={{ background: "rgba(255,255,255,0.07)", border: "1px solid rgba(234,179,8,0.4)", color: "#fff", padding: "14px 24px", borderRadius: "14px", fontWeight: "800", cursor: "pointer", fontSize: "1rem" }}>
-                    {player.name}
-                  </button>
-                ))}
-              </Box>
-            </>
-          ) : !bettingRound.revealed ? (
-            <>
-              <Typography variant="h4" fontWeight="900" sx={{ color: "#eab308", textTransform: "uppercase" }}>OBSTAWIAJĄ NA</Typography>
-              <Typography variant="h2" fontWeight="900" sx={{ color: "#fff" }}>{bettingRound.answerer}</Typography>
-              <Typography sx={{ color: "rgba(255,255,255,0.6)" }}>
-                Złożono typów: {Object.keys(bettingRound.bets).length} / {gameSettings.players.filter(p => p.name.toLowerCase() !== bettingRound.answerer.toLowerCase() && p.approved !== false).length}
-              </Typography>
-              <button onClick={revealBettingQuestion} style={{ background: "#2ecc71", color: "#000", border: "none", padding: "16px 40px", borderRadius: "14px", fontWeight: "900", cursor: "pointer", textTransform: "uppercase" }}>
-                ODKRYJ PYTANIE
-              </button>
-            </>
-          ) : !bettingRound.settled ? (
-            <>
-              <Typography variant="h5" fontWeight="900" sx={{ color: "#eab308", textTransform: "uppercase" }}>WYNIK OBSTAWIANIA</Typography>
-              <Typography sx={{ color: "#fff", fontWeight: 800 }}>{bettingRound.answerer} — odpowiedział?</Typography>
-              <Box sx={{ display: "flex", gap: 2, flexWrap: "wrap", justifyContent: "center" }}>
-                <button onClick={() => settleBettingRound("correct")} style={{ background: "#2ecc71", color: "#000", border: "none", padding: "16px 36px", borderRadius: "14px", fontWeight: "900", cursor: "pointer" }}>ODPOWIEDZIAŁ DOBRZE</button>
-                <button onClick={() => settleBettingRound("wrong")} style={{ background: "#ef4444", color: "#fff", border: "none", padding: "16px 36px", borderRadius: "14px", fontWeight: "900", cursor: "pointer" }}>PUDŁO</button>
-              </Box>
-              <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.45)" }}>Typy: TAK = +1 pkt przy trafieniu, −1 przy pudle. Typy: NIE = odwrotnie.</Typography>
-            </>
-          ) : null}
-        </div>
-      )}
 
       {/* Powiadomienia o wyborach graczy do zatwierdzenia */}
       {pendingPicks.map((pick) => (
@@ -967,13 +912,71 @@ const Question = ({ category }) => {
         </div>
       )}
 
+      {/* Obstawianie - podgląd i rozliczanie typów graczy */}
+      {bettingRound && isQuestionActive && !bettingRound.settled && (
+        <>
+          <button
+            onClick={() => setShowBettingPanel((v) => !v)}
+            style={{ position: "fixed", bottom: "24px", left: "24px", zIndex: "var(--layer-game-buzzer, 60)", background: "rgba(234,179,8,0.92)", color: "#000", border: "none", padding: "12px 22px", borderRadius: "14px", fontWeight: 900, cursor: "pointer", textTransform: "uppercase", fontSize: "0.85rem", boxShadow: "0 8px 30px rgba(0,0,0,0.45)" }}
+          >
+            Obstawianie ({Object.keys(bettingRound.bets || {}).length})
+          </button>
+          {showBettingPanel && (
+            <div style={{ position: "fixed", inset: 0, zIndex: "calc(var(--layer-header) - 1)", background: "rgba(15, 23, 42, 0.96)", backdropFilter: "blur(10px)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "16px", padding: "24px", textAlign: "center" }}>
+              <Typography variant="h4" fontWeight="900" sx={{ color: "#eab308", textTransform: "uppercase" }}>OBSTAWIANIE</Typography>
+              <Typography sx={{ color: "#fff", fontWeight: 800 }}>
+                Typy na: <span style={{ color: "#eab308" }}>{bettingRound.answerer}</span>
+              </Typography>
+              <Typography variant="body2" sx={{ color: "rgba(255,255,255,0.6)", maxWidth: "560px" }}>
+                {answerEvaluated
+                  ? "Odpowiedź oceniona — przydziel punkty typom: trafiony typ +1 pkt, chybiony −1 pkt."
+                  : "Gracze typują w trakcie pytania. Punkty przydzielisz po ocenie odpowiedzi."}
+              </Typography>
+              <Box sx={{ display: "flex", flexDirection: "column", gap: 1.5, width: "100%", maxWidth: "560px" }}>
+                {gameSettings.players.filter((p) => p.approved !== false && p.name.toLowerCase() !== bettingRound.answerer.toLowerCase()).map((p) => {
+                  const key = p.name.toLowerCase();
+                  const bet = bettingRound.bets?.[key];
+                  const awarded = bettingRound.awarded?.[key];
+                  const expected = bet && evalResult ? (((bet === "yes") === (evalResult === "correct")) ? 1 : -1) : 0;
+                  return (
+                    <Box key={p.name} sx={{ display: "flex", alignItems: "center", gap: 2, background: "rgba(255,255,255,0.06)", border: "1px solid rgba(234,179,8,0.25)", borderRadius: "12px", padding: "10px 16px", flexWrap: "wrap", justifyContent: "space-between" }}>
+                      <Typography sx={{ color: "#fff", fontWeight: 800 }}>{p.name}</Typography>
+                      <Typography sx={{ color: bet ? "#eab308" : "rgba(255,255,255,0.4)", fontWeight: 900, minWidth: "90px" }}>
+                        {bet ? (bet === "yes" ? "TAK" : "NIE") : "—"}
+                      </Typography>
+                      {awarded !== undefined ? (
+                        <Typography sx={{ color: awarded > 0 ? "#2ecc71" : awarded < 0 ? "#ef4444" : "rgba(255,255,255,0.5)", fontWeight: 900 }}>
+                          {awarded > 0 ? "+" : ""}{awarded} pkt
+                        </Typography>
+                      ) : answerEvaluated && evalResult ? (
+                        <button onClick={() => awardBetPoints(p.name, evalResult)} style={{ background: expected >= 0 ? "#2ecc71" : "#ef4444", color: expected >= 0 ? "#000" : "#fff", border: "none", padding: "8px 18px", borderRadius: "10px", fontWeight: 900, cursor: "pointer", fontSize: "0.85rem" }}>
+                          {bet ? `PRZYDZIEL (${expected > 0 ? "+" : ""}${expected})` : "BEZ TYPU (0)"}
+                        </button>
+                      ) : (
+                        <Typography variant="caption" sx={{ color: "rgba(255,255,255,0.4)" }}>oczekuje</Typography>
+                      )}
+                    </Box>
+                  );
+                })}
+              </Box>
+              {bettingRound.settled && (
+                <Typography sx={{ color: "#2ecc71", fontWeight: 900 }}>Wszystkie typy rozliczone.</Typography>
+              )}
+              <button onClick={() => setShowBettingPanel(false)} style={{ background: "rgba(255,255,255,0.12)", color: "#fff", border: "1px solid rgba(255,255,255,0.2)", padding: "10px 28px", borderRadius: "12px", fontWeight: 800, cursor: "pointer" }}>
+                ZAMKNIJ
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
       {/* Ocena odpowiedzi odpowiadającego */}
       {pickMode && isQuestionActive && answerer && showAnswer && !answerEvaluated && (
         <div style={{ position: "fixed", bottom: "24px", left: "50%", transform: "translateX(-50%)", zIndex: "var(--layer-game-buzzer, 60)", display: "flex", gap: "12px" }}>
-          <button onClick={() => { setAnswerEvaluated(true); evaluateAnswer("correct"); }} style={{ background: "#2ecc71", color: "#000", border: "none", padding: "14px 28px", borderRadius: "14px", fontWeight: "900", cursor: "pointer" }}>
+          <button onClick={() => { setAnswerEvaluated(true); setEvalResult("correct"); evaluateAnswer("correct"); }} style={{ background: "#2ecc71", color: "#000", border: "none", padding: "14px 28px", borderRadius: "14px", fontWeight: "900", cursor: "pointer" }}>
             {answerer.toUpperCase()} TRAFIŁ ({answerDeltaFor("correct") > 0 ? "+" : ""}{answerDeltaFor("correct")} pkt)
           </button>
-          <button onClick={() => { setAnswerEvaluated(true); evaluateAnswer("wrong"); }} style={{ background: "#ef4444", color: "#fff", border: "none", padding: "14px 28px", borderRadius: "14px", fontWeight: "900", cursor: "pointer" }}>
+          <button onClick={() => { setAnswerEvaluated(true); setEvalResult("wrong"); evaluateAnswer("wrong"); }} style={{ background: "#ef4444", color: "#fff", border: "none", padding: "14px 28px", borderRadius: "14px", fontWeight: "900", cursor: "pointer" }}>
             {answerer.toUpperCase()} PUDŁO ({answerDeltaFor("wrong") > 0 ? "+" : ""}{answerDeltaFor("wrong")} pkt)
           </button>
         </div>

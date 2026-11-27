@@ -97,7 +97,9 @@ const buildSections = (sc) => [
   {
     title: "Obstawianie",
     items: [
-      "Przed odpowiedzią gracze mogą postawić na wynik odpowiadającego — wygrane typy zwracają stawkę, przegrane ją zabierają.",
+      "Po wybraniu odpowiadającego pozostali gracze typują, czy odpowie dobrze (TAK/NIE) — typy składa się w trakcie pytania.",
+      "Po ocenie odpowiedzi mistrz gry przydziela punkty typom: trafiony typ +1 pkt, chybiony −1 pkt, brak typu 0 pkt.",
+      "Obstawiający nie może postawić na samego siebie jako odpowiadającego.",
     ],
   },
   {

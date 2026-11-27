@@ -454,7 +454,7 @@ export const AppProvider = ({ children }) => {
           const choice = eventData.choice === "yes" || eventData.choice === "no" ? eventData.choice : null;
           if (!bettor || !choice) return;
           setBettingRound(prev => {
-            if (!prev || prev.revealed || prev.settled || !prev.answerer) return prev;
+            if (!prev || prev.settled || !prev.answerer) return prev;
             if (bettor.toLowerCase() === prev.answerer.toLowerCase()) return prev;
             if (prev.bets[bettor.toLowerCase()]) return prev;
             return { ...prev, bets: { ...prev.bets, [bettor.toLowerCase()]: choice } };
@@ -922,59 +922,33 @@ export const AppProvider = ({ children }) => {
     setBettingRound(null);
   }, [getGameSnapshot, gameSettings, addToLog]);
 
-  const startBettingRound = useCallback(() => {
-    setBettingRound({ answerer: null, bets: {}, revealed: false, result: null, settled: false });
-  }, []);
-
-  const setBettingAnswerer = useCallback((playerName) => {
-    setBettingRound(prev => prev && !prev.revealed && !prev.settled
-      ? { ...prev, answerer: playerName }
-      : prev);
-  }, []);
-
-  const revealBettingQuestion = useCallback(() => {
-    setBettingRound(prev => prev && prev.answerer && !prev.revealed
-      ? { ...prev, revealed: true }
-      : prev);
-  }, []);
-
-  const settleBettingRound = useCallback((result) => {
-    if (result !== "correct" && result !== "wrong") return;
-    let round = null;
-    setBettingRound(prev => {
-      if (!prev || prev.settled || !prev.answerer || !prev.revealed) return prev;
-      round = prev;
-      return { ...prev, result, settled: true };
-    });
-    if (!round) return;
-    const before = getGameSnapshot();
-    const nextPlayers = gameSettings.players.map((p) => {
-      const bet = round.bets[p.name.toLowerCase()];
-      if (!bet) return p;
-      const won = (bet === "yes") === (result === "correct");
-      return { ...p, points: p.points + (won ? 1 : -1) };
-    });
-    const nextGameSettings = { ...gameSettings, players: nextPlayers };
-    const after = getGameSnapshot({ gameSettings: nextGameSettings });
-    setGameSettings(nextGameSettings);
-    const betSummary = Object.entries(round.bets)
-      .map(([name, choice]) => `${name}:${choice === "yes" ? "TAK" : "NIE"}`)
-      .join(", ");
-    addToLog({
-      type: "BET_SETTLED",
-      description: `Obstawianie: ${round.answerer} ${result === "correct" ? "odpowiedział dobrze" : "pudłował"}. Typy: ${betSummary || "brak"}`
-    }, { before, after });
-  }, [gameSettings, getGameSnapshot, addToLog]);
-
-  // Auto-odkrycie pytania, gdy wszyscy zatwierdzeni gracze (poza odpowiadającym) obstawią
+  // OBSTAWIANIE: runda typów startuje automatycznie, gdy jest
+  // odpowiadający w kategoriach z pojedynczym odpowiedzialnym.
+  // Gracze (poza odpowiadającym) typują TAK/NIE, czy odpowie dobrze.
   useEffect(() => {
-    if (!bettingRound || bettingRound.revealed || bettingRound.settled || !bettingRound.answerer) return;
-    const eligible = gameSettings.players.filter((p) =>
-      p.approved !== false && p.name.toLowerCase() !== bettingRound.answerer.toLowerCase()
-    );
-    const allBet = eligible.length > 0 && eligible.every((p) => bettingRound.bets[p.name.toLowerCase()]);
-    if (allBet) setBettingRound((prev) => prev && !prev.revealed ? { ...prev, revealed: true } : prev);
-  }, [bettingRound, gameSettings.players]);
+    if (!isQuestionActive || !answerer) return;
+    const catType = gameSettings.quiz?.categories
+      ?.find((c) => c.name === selectedCategoryName)?.type;
+    if (!["standard", "illustrated", "forehead", "album"].includes(catType)) return;
+    setBettingRound((prev) => {
+      if (prev && prev.answerer === answerer) return prev;
+      return { answerer, bets: {}, revealed: true, result: null, settled: false, awarded: {} };
+    });
+  }, [isQuestionActive, answerer, selectedCategoryName, gameSettings.quiz]);
+
+
+
+  // Gdy wszyscy obstawiający mają rozliczenie - runda się zamyka.
+  useEffect(() => {
+    setBettingRound((prev) => {
+      if (!prev || prev.settled || !prev.result) return prev;
+      const keys = Object.keys(prev.bets || {});
+      if (keys.length > 0 && keys.every((k) => prev.awarded?.[k] !== undefined)) {
+        return { ...prev, settled: true };
+      }
+      return prev;
+    });
+  }, [bettingRound]);
 
   // Czółko: host liczy pytania „prawda/fałsz" zadane do hasła -
   // od liczby zależą punkty (quiz.scoring.forehead.ladder).
@@ -1255,6 +1229,29 @@ export const AppProvider = ({ children }) => {
     if (result === "correct") return isSelf ? g.selfCorrect : g.correct;
     return isSelf ? g.selfWrong : g.wrong;
   }, [gameSettings.quiz, selectedCategoryName, currentQuestionData, buzzerOverride, answerer, chooser, wiemLepiejChallenge, foreheadQuestions]);
+
+  // Przydzielenie punktów obstawiającemu: +1 za trafny typ, -1 za chybiony.
+  // Wywoływane ręcznie przez hosta po ocenie odpowiedzi odpowiadającego.
+  const awardBetPoints = useCallback((bettorName, result) => {
+    if (result !== "correct" && result !== "wrong") return;
+    const round = bettingRound;
+    if (!round || round.settled) return;
+    const key = String(bettorName || "").toLowerCase();
+    if (!key || round.awarded?.[key] !== undefined) return;
+    const bet = round.bets?.[key];
+    const delta = bet ? (((bet === "yes") === (result === "correct")) ? 1 : -1) : 0;
+    if (delta !== 0) {
+      const idx = gameSettings.players.findIndex((p) => p.name.toLowerCase() === key);
+      if (idx >= 0) changePlayerPoints(idx, delta);
+    }
+    setBettingRound((prev) => prev
+      ? { ...prev, result, awarded: { ...(prev.awarded || {}), [key]: delta } }
+      : prev);
+    addToLog({
+      type: "BET_AWARD",
+      description: `Obstawianie: ${bettorName} ${bet ? `typ ${bet === "yes" ? "TAK" : "NIE"}` : "bez typu"} → ${delta > 0 ? "+" : ""}${delta} pkt`
+    });
+  }, [bettingRound, gameSettings.players, changePlayerPoints, addToLog]);
 
   const evaluateAnswer = useCallback((result) => {
     if (result !== "correct" && result !== "wrong") return;
@@ -1745,10 +1742,7 @@ export const AppProvider = ({ children }) => {
     gameBets,
     settleBet,
     bettingRound,
-    startBettingRound,
-    setBettingAnswerer,
-    revealBettingQuestion,
-    settleBettingRound,
+    awardBetPoints,
     answerer,
     setAnswererPick,
     evaluateAnswer,
@@ -1876,7 +1870,7 @@ export const AppProvider = ({ children }) => {
     isResultsPinned, isLogsPinned, wheelControlEvent, appSettings, playerAnswers, wheelRoundState, currentQuestionData, recordWheelRoundAction,
     resetSavedGame, startNewQuiz, addCustomQuiz, removeCustomQuiz, updateCustomQuiz, 
     loadDownloadedState, setPlayerAnswers, getGameSnapshot, gameBets, settleBet, bettingRound,
-    startBettingRound, setBettingAnswerer, revealBettingQuestion, settleBettingRound,
+    awardBetPoints,
     answerer, setAnswererPick, evaluateAnswer, answerDeltaFor, questionPoints, resolveAuctionResult, brzytwaRemoved, brzytwaUsed, requestBrzytwa, foreheadQuestions, adjustForeheadQuestions, quizScoring, chooser, assignChooser, chooserBuzzerMode, drawRandomChooser, startChooserBuzzer, cancelChooserBuzzer, buzzerOverride, setQuestionBuzzerMode, resolveDuelOutcome, setDuelPair, pendingPicks, answererChoice, challengerChoice, answerPickEvent, wiemLepiejRejectEvent, approvePendingPick, rejectPendingPick, duelPair, duelDraftPair, setDuelDraftPair, circleRound, startCircleRound, circleEliminate, circleSetCurrent, circleNext, circleUndo, wiemLepiejChallenge,
     openCategory, closeCategory, finishQuestion, toggleAnswer, changePlayerPoints, applyEndBonuses,
     togglePlayerWiemLepiej, addPlayerInGame, removePlayerInGame, approvePlayer, disconnectPlayer, raiseAuctionBid, withdrawAuctionBid,
