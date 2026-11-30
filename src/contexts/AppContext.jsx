@@ -926,7 +926,7 @@ export const AppProvider = ({ children }) => {
   // odpowiadający w kategoriach z pojedynczym odpowiedzialnym.
   // Gracze (poza odpowiadającym) typują TAK/NIE, czy odpowie dobrze.
   useEffect(() => {
-    if (!isQuestionActive || !answerer) return;
+    if (!isQuestionActive || !answerer || !currentQuestionData?.betting) return;
     const catType = gameSettings.quiz?.categories
       ?.find((c) => c.name === selectedCategoryName)?.type;
     if (!["standard", "illustrated", "forehead", "album"].includes(catType)) return;
@@ -934,7 +934,7 @@ export const AppProvider = ({ children }) => {
       if (prev && prev.answerer === answerer) return prev;
       return { answerer, bets: {}, revealed: true, result: null, settled: false, awarded: {} };
     });
-  }, [isQuestionActive, answerer, selectedCategoryName, gameSettings.quiz]);
+  }, [isQuestionActive, answerer, selectedCategoryName, gameSettings.quiz, currentQuestionData]);
 
 
 
