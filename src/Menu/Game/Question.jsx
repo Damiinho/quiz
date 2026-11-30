@@ -915,12 +915,6 @@ const Question = ({ category }) => {
       {/* Obstawianie - podgląd i rozliczanie typów graczy */}
       {bettingRound && isQuestionActive && !bettingRound.settled && (
         <>
-          <button
-            onClick={() => setShowBettingPanel((v) => !v)}
-            style={{ position: "fixed", bottom: "24px", left: "24px", zIndex: "var(--layer-game-buzzer, 60)", background: "rgba(234,179,8,0.92)", color: "#000", border: "none", padding: "12px 22px", borderRadius: "14px", fontWeight: 900, cursor: "pointer", textTransform: "uppercase", fontSize: "0.85rem", boxShadow: "0 8px 30px rgba(0,0,0,0.45)" }}
-          >
-            Obstawianie ({Object.keys(bettingRound.bets || {}).length})
-          </button>
           {showBettingPanel && (
             <div style={{ position: "fixed", inset: 0, zIndex: "calc(var(--layer-header) - 1)", background: "rgba(15, 23, 42, 0.96)", backdropFilter: "blur(10px)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "16px", padding: "24px", textAlign: "center" }}>
               <Typography variant="h4" fontWeight="900" sx={{ color: "#eab308", textTransform: "uppercase" }}>OBSTAWIANIE</Typography>
@@ -1915,7 +1909,17 @@ const Question = ({ category }) => {
         </div>
 
         <div className="question-view__footer game-panel">
-          <button onClick={handleGoBackWithLog} style={{ background: "rgba(255,255,255,0.05)", border: "none", color: "#fff", padding: "16px 32px", borderRadius: "12px", cursor: "pointer", fontWeight: "700" }}>← Wróć (Esc)</button>
+          <div style={{ display: "flex", gap: "12px", alignItems: "center" }}>
+            <button onClick={handleGoBackWithLog} style={{ background: "rgba(255,255,255,0.05)", border: "none", color: "#fff", padding: "16px 32px", borderRadius: "12px", cursor: "pointer", fontWeight: "700" }}>← Wróć (Esc)</button>
+            {bettingRound && !bettingRound.settled && (
+              <button
+                onClick={() => setShowBettingPanel((v) => !v)}
+                style={{ background: "rgba(234,179,8,0.92)", color: "#000", border: "none", padding: "14px 24px", borderRadius: "12px", cursor: "pointer", fontWeight: 900, textTransform: "uppercase", fontSize: "0.85rem" }}
+              >
+                Obstawianie ({Object.keys(bettingRound.bets || {}).length})
+              </button>
+            )}
+          </div>
           <div style={{ display: "flex", gap: "16px" }}>
             {gameSettings.quiz?.brzytwaEnabled !== false && !brzytwaUsed && !showAnswer && visibleAnswers.length > 2 && isQuestionActive && answerer && questionBuzzerMode !== "first" && (
               <button
