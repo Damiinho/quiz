@@ -309,6 +309,7 @@ const Question = ({ category }) => {
       remainingSeconds: timer,
       acceptingAnswers: category.type === "openAnswer" && isTimerRunning && timer > 0,
       buzzerMode: questionBuzzerMode,
+      betting: selectedQuestion?.betting === true,
       correctAnswer: Array.isArray(selectedQuestion?.correctAnswer) ? selectedQuestion.correctAnswer : [],
     });
   }, [questionBuzzerMode, buzzerOverride, category.name, category.type, isTimerRunning, playerQuestionImage, selectedQuestion, setCurrentQuestionData, shuffledAnswers, showAnswer, timer, shouldRevealImage, imageRevealStartedAt]);

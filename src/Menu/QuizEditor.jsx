@@ -220,7 +220,9 @@ const QuizEditor = ({ initialQuiz, editingIndex, title }) => {
 
     setCategories(prev => prev.map((category, categoryIndex) => {
       if (categoryIndex !== selectedCategoryIndex) return category;
-      return { ...category, list: moveArrayItem(category.list || [], questionIndex, targetIndex) };
+      const moved = moveArrayItem(category.list || [], questionIndex, targetIndex)
+        .map((q, i) => ({ ...q, no: i + 1 }));
+      return { ...category, list: moved };
     }));
   };
 
